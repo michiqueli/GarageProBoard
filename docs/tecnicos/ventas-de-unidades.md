@@ -191,9 +191,12 @@ En Ventas → Configuración, con el módulo prendido.
    anula: primero los recibos.
 3. ✅ El plan en la pantalla de la venta, con las cuotas a la vista mientras se escribe, y sus
    opciones en Ventas → Configuración.
-4. La cobranza en Caja: recibo numerado, imputación y punitorios. El recibo se anula con motivo,
-   del último para atrás.
-5. La cuenta corriente del cliente, el listado de atrasados y el aviso por mail.
+4. ✅ La cobranza: **Cobranza de cuotas**, en el menú, con los atrasados arriba. Recibo numerado
+   por concesionaria, que no es comprobante fiscal: la venta se factura entera. Se imputa solo,
+   con el punitorio del día; `F4` pide confirmar y recién ahí cobra. El recibo se anula con
+   motivo, del último para atrás: anular uno del medio cambiaría lo ya impreso en los siguientes.
+5. ✅ La cuenta corriente de cada crédito, cuota por cuota; sus créditos en la ficha del
+   cliente; y el aviso de lo vencido por mail, que queda en la auditoría de la venta.
 6. Los papeles: pagarés impresos y prenda.
 
 Permiso aparte para cobrar, `Cobro`: ver, crear y anular. El cajero cobra; anular un recibo

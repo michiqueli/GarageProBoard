@@ -17,6 +17,7 @@ const catalogos = vi.fn()
 const vehiculosDelCliente = vi.fn()
 const consultarPadron = vi.fn()
 const renovar = vi.fn()
+const creditos = vi.fn()
 
 vi.mock('../src/sesion/cliente.ts', () => ({
   api: {
@@ -24,6 +25,7 @@ vi.mock('../src/sesion/cliente.ts', () => ({
     padron: { consultar: (x: unknown) => consultarPadron(x) },
     organizacion: { catalogos: () => catalogos() },
     vehiculos: { delCliente: (x: unknown) => vehiculosDelCliente(x) },
+    cobranza: { listar: (x: unknown) => creditos(x) },
     clientes: {
       listar: (x: unknown) => clientes.listar(x),
       ficha: (x: unknown) => clientes.ficha(x),
@@ -79,8 +81,10 @@ beforeEach(() => {
     consultarPadron,
     renovar,
     vehiculosDelCliente,
+    creditos,
   ])
     f.mockReset()
+  creditos.mockResolvedValue({ datos: [], total: 0 })
   usarSesion.getState().limpiar()
   clientes.listar.mockResolvedValue({ datos: [TRANSPORTES, ANA], total: 2 })
   catalogos.mockResolvedValue({
@@ -379,5 +383,44 @@ describe('la ficha', () => {
         'No tiene vehículos a su nombre. Se le asignan desde la ficha de cada vehículo.',
       ),
     ).toBeDefined()
+  })
+})
+
+describe('las cuotas del cliente', () => {
+  it('muestra sus créditos con lo vencido, y lleva a cada cuenta corriente', async () => {
+    creditos.mockResolvedValue({
+      total: 1,
+      datos: [
+        {
+          ventaId: '7a1c2b3a-4e5f-4a6b-8c7d-9e0f1a2b3c4d',
+          numero: 31,
+          cliente: { id: 'c1', nombre: 'Transportes del Sur SRL' },
+          unidad: 'Fiat Cronos 2026 · AH123BC',
+          moneda: 'ARS',
+          capital: '600000.00',
+          saldo: '400000.00',
+          vencido: '200000.00',
+          deudaTotal: '402000.00',
+          cuotas: 3,
+          cuotasPagadas: 1,
+          cuotasVencidas: 1,
+          diasAtraso: 4,
+          proximoVencimiento: '2026-11-23',
+          situacion: 'atrasado',
+        },
+      ],
+    })
+    clientes.ficha.mockResolvedValue({ ...TRANSPORTES, historia: [] })
+    vehiculosDelCliente.mockResolvedValue({ datos: [] })
+    entraComo(SESION)
+    await montarApp('/clientes/c1')
+
+    const cuotas = await screen.findByRole('region', { name: 'Cuotas' })
+    expect(within(cuotas).getByRole('link', { name: 'Venta 000031' })).toBeDefined()
+    expect(within(cuotas).getByText('Atrasado')).toBeDefined()
+    expect(within(cuotas).getByText(/vencido \$ 200\.000,00/)).toBeDefined()
+    expect(creditos).toHaveBeenCalledWith(
+      expect.objectContaining({ clienteId: 'c1', situacion: 'todos' }),
+    )
   })
 })

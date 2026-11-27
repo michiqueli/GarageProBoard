@@ -6,7 +6,12 @@ export interface DatosAvisoMora {
   razonSocial: string
   /** «Venta 000031 · Fiat Cronos 2026». */
   credito: string
-  cuotas: ReadonlyArray<{ numero: number; vencimiento: string; pendiente: string; punitorio: string }>
+  cuotas: ReadonlyArray<{
+    numero: number
+    vencimiento: string
+    pendiente: string
+    punitorio: string
+  }>
   vencido: string
   /** `AAAA-MM-DD`: a qué día está calculado el punitorio. */
   hoy: string

@@ -6,7 +6,7 @@ import { type ReactNode, useState } from 'react'
 import { confirmar, preguntar } from '../../componentes/avisos.ts'
 import { Boton, clasesBoton } from '../../componentes/Boton.tsx'
 import { Campo } from '../../componentes/Campo.tsx'
-import { IconoAnular, IconoVolver } from '../../componentes/iconos.tsx'
+import { IconoAnular, IconoMail, IconoVolver } from '../../componentes/iconos.tsx'
 import { Selector } from '../../componentes/Selector.tsx'
 import { Shell } from '../../componentes/Shell.tsx'
 import { ES_ESCRITORIO, useMedia } from '../../ganchos/useMedia.ts'
@@ -76,6 +76,7 @@ function Ficha({ credito: c }: { credito: Credito }) {
   const tenantId = usarSesion((e) => e.datos?.tenant.id)
   const puedeCobrar = usePuedeUsar(contrato.cobranza.cobrar) && Number(c.deudaTotal) > 0
   const puedeAnular = usePuedeUsar(contrato.cobranza.anularCobro)
+  const puedeAvisar = usePuedeUsar(contrato.cobranza.avisar) && c.cuotasVencidas > 0
   const [importe, setImporte] = useState(() => sinCeros(sugerido(c)))
   const [medio, setMedio] = useState<Medio>('efectivo')
   const [detalle, setDetalle] = useState('')
@@ -120,6 +121,28 @@ function Ficha({ credito: c }: { credito: Credito }) {
     if (si) cobrar.mutate()
   }
   useAtajo('cobranza.cobrar', () => void pedirCobrar(), puedeCobrar)
+
+  const avisar = useMutation({
+    mutationFn: (email: string) => api.cobranza.avisar({ id: c.ventaId, email }),
+    meta: {
+      exito: (r) => `Aviso enviado a ${(r as { enviadoA: string }).enviadoA}`,
+      error: mensajeGeneral,
+    },
+  })
+  async function pedirAviso() {
+    const email = await preguntar({
+      titulo: 'Avisarle por mail lo que tiene vencido',
+      texto: `Le llega el detalle de las cuotas vencidas y lo que debe hoy: ${importeUnidad(c.vencido, c.moneda)}.`,
+      confirmar: 'Mandar el aviso',
+      campo: {
+        etiqueta: 'Correo',
+        valor: c.emailCliente ?? '',
+        validar: (v) =>
+          /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.trim()) ? null : 'Ese correo no es válido',
+      },
+    })
+    if (email) avisar.mutate(email.trim())
+  }
 
   const ultimo = c.recibos.find((r) => r.estado === 'vigente')
   async function pedirAnular(r: Credito['recibos'][number]) {
@@ -233,6 +256,18 @@ function Ficha({ credito: c }: { credito: Credito }) {
             />
             <Total nombre="Debe hoy" valor={importeUnidad(c.deudaTotal, c.moneda)} fuerte />
           </dl>
+          {puedeAvisar && (
+            <div className="border-t border-borde-suave px-3 py-2">
+              <Boton
+                tamano="chico"
+                icono={<IconoMail />}
+                deshabilitado={avisar.isPending}
+                onClick={() => void pedirAviso()}
+              >
+                Avisarle por mail
+              </Boton>
+            </div>
+          )}
         </Bloque>
 
         {puedeCobrar && (

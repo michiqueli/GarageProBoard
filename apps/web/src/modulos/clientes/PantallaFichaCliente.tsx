@@ -12,7 +12,10 @@ import { usarSesion } from '../../sesion/almacen.ts'
 import { api } from '../../sesion/cliente.ts'
 import { usePuedeUsar } from '../../sesion/permisos.ts'
 import { useVolver } from '../../teclado/index.ts'
+import { SituacionCredito } from '../cobranza/cobranza.tsx'
+import { fechaCorta, importeUnidad } from '../stock/stock.tsx'
 import { formatearFecha } from '../vehiculos/datos-vehiculo.tsx'
+import { nombreVenta } from '../ventas/ventas.ts'
 import { Formulario, formatearDocumento, IIBB, Marcas, nombreTipo } from './PantallaClientes.tsx'
 
 const ruta = getRouteApi('/con-sesion/clientes/$id')
@@ -33,6 +36,7 @@ export function PantallaFichaCliente() {
   const puedeVer = usePuedeUsar(contrato.clientes.ficha)
   const puedeEditar = usePuedeUsar(contrato.clientes.editar)
   const puedeVerVehiculos = usePuedeUsar(contrato.vehiculos.delCliente)
+  const puedeVerCuotas = usePuedeUsar(contrato.cobranza.listar)
   const [modificando, setModificando] = useState(false)
 
   const consulta = useQuery({
@@ -50,6 +54,13 @@ export function PantallaFichaCliente() {
     queryKey: ['vehiculos', tenantId, 'del-cliente', id],
     queryFn: () => api.vehiculos.delCliente({ clienteId: id }),
     enabled: puedeVerVehiculos,
+  })
+
+  const creditos = useQuery({
+    queryKey: ['cobranza', tenantId, 'del-cliente', id],
+    queryFn: () =>
+      api.cobranza.listar({ pagina: 1, porPagina: 50, situacion: 'todos', clienteId: id }),
+    enabled: puedeVerCuotas,
   })
 
   const c = consulta.data
@@ -137,6 +148,41 @@ export function PantallaFichaCliente() {
               )}
               {actuales.length > 0 && <ListaVehiculos titulo="A su nombre" vehiculos={actuales} />}
               {anteriores.length > 0 && <ListaVehiculos titulo="Tuvo" vehiculos={anteriores} />}
+            </Seccion>
+          )}
+
+          {puedeVerCuotas && (creditos.data?.datos.length ?? 0) > 0 && (
+            <Seccion titulo="Cuotas">
+              <ul className="divide-y divide-borde-suave">
+                {creditos.data?.datos.map((k) => (
+                  <li key={k.ventaId} className="grid gap-0.5 px-3 py-2 text-dato">
+                    <div className="flex items-center gap-2">
+                      <Link
+                        to="/cobranza/$id"
+                        params={{ id: k.ventaId }}
+                        className="font-mono text-marca hover:underline focus-visible:underline"
+                      >
+                        {nombreVenta(k.numero)}
+                      </Link>
+                      <span className="text-etiqueta text-texto-suave">{k.unidad}</span>
+                      <span className="ml-auto">
+                        <SituacionCredito situacion={k.situacion} />
+                      </span>
+                    </div>
+                    <span className="tabular font-mono text-etiqueta text-texto-suave">
+                      {k.cuotasPagadas} de {k.cuotas} cuotas · saldo{' '}
+                      {importeUnidad(k.saldo, k.moneda)}
+                      {Number(k.vencido) > 0 && (
+                        <span className="text-critico">
+                          {' '}
+                          · vencido {importeUnidad(k.vencido, k.moneda)}
+                        </span>
+                      )}
+                      {k.proximoVencimiento && ` · próxima ${fechaCorta(k.proximoVencimiento)}`}
+                    </span>
+                  </li>
+                ))}
+              </ul>
             </Seccion>
           )}
 

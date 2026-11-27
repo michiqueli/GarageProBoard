@@ -48,6 +48,8 @@ export const reciboCobro = z.object({
 })
 
 export const creditoFicha = creditoResumen.extend({
+  /** El correo del cliente, para proponerlo en el aviso. */
+  emailCliente: z.string().nullable(),
   sistema: z.string(),
   tasaAnual: z.string().nullable(),
   frecuencia: z.string(),
@@ -142,6 +144,30 @@ export const contratoCobranza = {
       },
     })
     .output(creditoFicha),
+
+  avisar: conPermiso('financiacion', 'ver', 'Cobro')
+    .route({
+      method: 'POST',
+      path: '/cobranza/creditos/{id}/aviso',
+      tags: [TAG],
+      operationId: 'avisarMora',
+      summary: 'Mandarle al cliente por mail lo que tiene vencido',
+      description: 'Queda en la auditoría de la venta a quién se mandó y cuándo.',
+    })
+    .input(conId.extend({ email: z.email('Ese correo no es válido') }))
+    .errors({
+      ...NO_ENCONTRADO,
+      AL_DIA: { status: 409, message: 'No tiene nada vencido: no hay de qué avisarle' },
+      CORREO_NO_CONFIGURADO: {
+        status: 503,
+        message: 'El servidor no tiene configurado el correo saliente. Avisale a soporte',
+      },
+      CORREO_NO_ENVIADO: {
+        status: 502,
+        message: 'El servidor de correo no aceptó el mensaje. Probá de nuevo en un rato',
+      },
+    })
+    .output(z.object({ enviadoA: z.string() })),
 
   anularCobro: conPermiso('financiacion', 'anular', 'Cobro')
     .route({

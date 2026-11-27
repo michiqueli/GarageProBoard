@@ -9,6 +9,7 @@ const cobranza = {
   ficha: vi.fn(),
   cobrar: vi.fn(),
   anularCobro: vi.fn(),
+  avisar: vi.fn(),
 }
 const renovar = vi.fn()
 
@@ -70,6 +71,7 @@ const recibo = (numero: number, importe: string) => ({
 })
 const FICHA = {
   ...RESUMEN,
+  emailCliente: 'marta@rios.test',
   sistema: 'sin_interes',
   tasaAnual: null,
   frecuencia: 'mensual',
@@ -162,5 +164,34 @@ describe('la cobranza', () => {
     await waitFor(() =>
       expect(cobranza.anularCobro).toHaveBeenCalledWith({ id: 'r2', motivo: 'Se cargó dos veces' }),
     )
+  })
+})
+
+describe('el aviso de mora', () => {
+  it('propone el mail del cliente y lo manda', async () => {
+    cobranza.avisar.mockResolvedValue({ enviadoA: 'marta@rios.test' })
+    await montarApp(`/cobranza/${ID}`)
+
+    await userEvent.click(await screen.findByRole('button', { name: /Avisarle por mail/ }))
+    const dialogo = await screen.findByRole('alertdialog')
+    expect((within(dialogo).getByLabelText('Correo') as HTMLInputElement).value).toBe(
+      'marta@rios.test',
+    )
+    await userEvent.click(within(dialogo).getByRole('button', { name: 'Mandar el aviso' }))
+    await waitFor(() =>
+      expect(cobranza.avisar).toHaveBeenCalledWith({ id: ID, email: 'marta@rios.test' }),
+    )
+  })
+
+  it('al día, no hay botón de aviso', async () => {
+    cobranza.ficha.mockResolvedValue({
+      ...FICHA,
+      situacion: 'al_dia',
+      cuotasVencidas: 0,
+      vencido: '0.00',
+    })
+    await montarApp(`/cobranza/${ID}`)
+    await screen.findByRole('region', { name: 'Cuenta' })
+    expect(screen.queryByRole('button', { name: /Avisarle por mail/ })).toBeNull()
   })
 })

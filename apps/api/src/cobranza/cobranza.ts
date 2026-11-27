@@ -5,9 +5,11 @@ import {
   cobro,
   cobroImputacion,
   cobroSecuencia,
+  empresa,
   entidadComercial,
   marca,
   modelo,
+  sucursal,
   unidad,
   usuario,
   vehiculo,
@@ -21,8 +23,11 @@ import type { FastifyRequest } from 'fastify'
 import type { z } from 'zod'
 import { hoyEnArgentina } from '../comprobantes/comprobantes.service.ts'
 import { auditar } from '../comun/auditoria.ts'
+import { CorreoNoConfigurado, type ServicioCorreo } from '../comun/correo.ts'
 import { DatosDelTenant } from '../comun/datos.ts'
 import { Operacion } from '../comun/operacion.ts'
+import { CORREO } from '../comun/simbolos.ts'
+import { armarAvisoMora } from './correo-aviso.ts'
 
 type Ficha = z.infer<typeof creditoFicha>
 type Resumen = z.infer<typeof creditoResumen>
@@ -48,7 +53,10 @@ const nombreDe = (v: { marca: string | null; modelo: string | null; anio: number
  */
 @Injectable()
 export class ServicioCobranza {
-  constructor(@Inject(DatosDelTenant) private readonly datos: DatosDelTenant) {}
+  constructor(
+    @Inject(DatosDelTenant) private readonly datos: DatosDelTenant,
+    @Inject(CORREO) private readonly correo: ServicioCorreo,
+  ) {}
 
   listar(filtro: {
     pagina: number
@@ -171,6 +179,62 @@ export class ServicioCobranza {
     })
   }
 
+  /** Lo vencido, por mail. Se arma con el estado de hoy, y queda escrito en la venta. */
+  async avisar(ventaId: string, para: string, ip?: string) {
+    const d = await this.datos.transaccion(async (tx) => {
+      const { ficha } = await this.armar(tx, ventaId)
+      const [s] = await tx
+        .select({
+          sucursal: sucursal.nombre,
+          razonSocial: empresa.razonSocial,
+          nombreFantasia: empresa.nombreFantasia,
+        })
+        .from(venta)
+        .innerJoin(sucursal, eq(sucursal.id, venta.sucursalId))
+        .innerJoin(empresa, eq(empresa.id, sucursal.empresaId))
+        .where(eq(venta.id, ventaId))
+      return { ficha, s }
+    })
+    const { ficha: f, s } = d
+    if (f.cuotasVencidas === 0 || !s) throw new ErrorCobranza('AL_DIA')
+    try {
+      await this.correo.enviar({
+        para,
+        ...armarAvisoMora({
+          cliente: f.cliente.nombre,
+          empresa: s.nombreFantasia ?? s.razonSocial,
+          sucursal: s.sucursal,
+          razonSocial: s.razonSocial,
+          credito: `la venta ${String(f.numero).padStart(6, '0')} · ${f.unidad}`,
+          cuotas: f.cuotasDetalle
+            .filter((q) => q.estado === 'vencida')
+            .map((q) => ({
+              numero: q.numero,
+              vencimiento: q.vencimiento,
+              pendiente: q.pendiente,
+              punitorio: q.punitorioPendiente,
+            })),
+          vencido: f.vencido,
+          hoy: hoyEnArgentina(),
+        }),
+        nombreRemitente: `${s.nombreFantasia ?? s.razonSocial} · ${s.sucursal}`,
+      })
+    } catch (error) {
+      if (error instanceof CorreoNoConfigurado) throw new ErrorCobranza('CORREO_NO_CONFIGURADO')
+      throw new ErrorCobranza('CORREO_NO_ENVIADO')
+    }
+    await this.datos.transaccion((tx, sesion) =>
+      auditar(tx, sesion, {
+        tabla: 'venta',
+        registroId: ventaId,
+        accion: 'modificacion',
+        despues: { texto: `Le mandó el aviso de cuotas vencidas a ${para}` },
+        ip,
+      }),
+    )
+    return { enviadoA: para }
+  }
+
   anularCobro(id: string, motivo: string, ip?: string) {
     return this.datos.transaccion(async (tx, sesion) => {
       const [c] = await tx.select().from(cobro).where(eq(cobro.id, id))
@@ -239,6 +303,7 @@ export class ServicioCobranza {
       .select({
         v: venta,
         cliente: entidadComercial.razonSocial,
+        email: entidadComercial.email,
         anio: vehiculo.anio,
         marca: marca.nombre,
         modelo: modelo.nombre,
@@ -298,6 +363,7 @@ export class ServicioCobranza {
 
     const ficha: Ficha = {
       ...resumen,
+      emailCliente: f.email,
       sistema: plan.sistema,
       tasaAnual: plan.tasaAnual,
       frecuencia: plan.frecuencia,
@@ -370,6 +436,13 @@ export class ControladorCobranza {
   cobrar(@Req() pedido: FastifyRequest) {
     return implement(c.cobrar).handler(({ input, errors }) =>
       this.servicio.cobrar(input.id, input, pedido.ip).catch((e) => traducir(e, errors)),
+    )
+  }
+
+  @Operacion(c.avisar)
+  avisar(@Req() pedido: FastifyRequest) {
+    return implement(c.avisar).handler(({ input, errors }) =>
+      this.servicio.avisar(input.id, input.email, pedido.ip).catch((e) => traducir(e, errors)),
     )
   }
 

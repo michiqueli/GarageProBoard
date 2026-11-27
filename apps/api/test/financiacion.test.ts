@@ -3,7 +3,10 @@ import { and, eq } from '@gpb/db'
 import { cliente, entidadComercial, tenantModulo, ventaCuota } from '@gpb/db/schema'
 import type { NestFastifyApplication } from '@nestjs/platform-fastify'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { CORREO } from '../src/comun/simbolos.ts'
 import { type ApiDePrueba, CLAVE, levantarApi, sembrarConcesionaria } from './fixture.ts'
+
+const enviados: Array<{ para: string; asunto: string; texto: string }> = []
 
 /**
  * La financiación propia: el plan de cuotas en la venta, las reglas de la concesionaria y el
@@ -98,7 +101,13 @@ const configurar = (parcial: object) =>
   pedir('PUT', '/ventas/financiacion/configuracion', { ...CONFIG, ...parcial })
 
 beforeAll(async () => {
-  api = await levantarApi()
+  api = await levantarApi((m) =>
+    m.overrideProvider(CORREO).useValue({
+      enviar: async (x: { para: string; asunto: string; texto: string }) => {
+        enviados.push(x)
+      },
+    }),
+  )
   app = api.app
   const semilla = await sembrarConcesionaria(api.pg.dbDuenio, {
     slug: 'financia',
@@ -396,5 +405,33 @@ describe('la cobranza', () => {
       cajero,
     )
     expect(r.statusCode).toBe(403)
+  })
+})
+
+describe('el aviso de mora', () => {
+  it('le manda por mail lo vencido, con el punitorio, y queda en la auditoría', async () => {
+    await configurar({ punitorioDiario: 0.1, diasGracia: 0 })
+    const v = await ventaEnBorrador()
+    await guardar(v.id, { ...PLAN, sistema: 'sin_interes', tasaAnual: null, cuotas: 3 })
+    await pedir('POST', `/ventas/${v.id}/confirmar`, {})
+
+    const alDia = await pedir('POST', `/cobranza/creditos/${v.id}/aviso`, {
+      email: 'marta@rios.test',
+    })
+    expect(alDia.json()).toMatchObject({ code: 'AL_DIA' })
+
+    await api.pg.dbDuenio
+      .update(ventaCuota)
+      .set({ vencimiento: diaArgentino(-10) })
+      .where(and(eq(ventaCuota.ventaId, v.id), eq(ventaCuota.numero, 1)))
+    enviados.length = 0
+    const r = await pedir('POST', `/cobranza/creditos/${v.id}/aviso`, { email: 'marta@rios.test' })
+    expect(r.statusCode, r.body).toBe(200)
+    expect(enviados).toHaveLength(1)
+    expect(enviados[0]?.para).toBe('marta@rios.test')
+    expect(enviados[0]?.asunto).toMatch(/^Cuotas vencidas/)
+    expect(enviados[0]?.texto).toContain('Hola, Ríos, Marta:')
+    expect(enviados[0]?.texto).toContain('$ 202.000,00')
+    expect(enviados[0]?.texto).toContain('más $ 2.000,00 de punitorio')
   })
 })
