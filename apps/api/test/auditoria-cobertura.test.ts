@@ -94,6 +94,8 @@ const AUDITAN: readonly string[] = [
   'ventas.guardar',
   'ventas.confirmar',
   'ventas.anular',
+  'cobranza.cobrar',
+  'cobranza.anularCobro',
   'ordenes.terminar',
   'ordenes.entregar',
   'ordenes.reabrir',

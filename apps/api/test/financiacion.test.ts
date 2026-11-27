@@ -1,6 +1,6 @@
 import 'reflect-metadata'
 import { and, eq } from '@gpb/db'
-import { cliente, entidadComercial, tenantModulo } from '@gpb/db/schema'
+import { cliente, entidadComercial, tenantModulo, ventaCuota } from '@gpb/db/schema'
 import type { NestFastifyApplication } from '@nestjs/platform-fastify'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { type ApiDePrueba, CLAVE, levantarApi, sembrarConcesionaria } from './fixture.ts'
@@ -14,6 +14,7 @@ let api: ApiDePrueba
 let app: NestFastifyApplication
 let gerente: string
 let vendedor: string
+let cajero: string
 let tenantId: string
 const autos: string[] = []
 let comprador: string
@@ -102,8 +103,11 @@ beforeAll(async () => {
   const semilla = await sembrarConcesionaria(api.pg.dbDuenio, {
     slug: 'financia',
     email: 'gerente@financia.test',
-    otros: [{ email: 'vendedor@financia.test', rol: 'Vendedor' }],
-    vehiculos: Array.from({ length: 12 }, (_, i) => ({
+    otros: [
+      { email: 'vendedor@financia.test', rol: 'Vendedor' },
+      { email: 'cajero@financia.test', rol: 'Cajero' },
+    ],
+    vehiculos: Array.from({ length: 24 }, (_, i) => ({
       chasis: `9BWZZZ377VT0099${String(i).padStart(2, '0')}`,
       dominio: `AG${String(100 + i)}FN`,
     })),
@@ -111,6 +115,7 @@ beforeAll(async () => {
   tenantId = semilla.tenant.id
   gerente = await entrar('gerente@financia.test')
   vendedor = await entrar('vendedor@financia.test')
+  cajero = await entrar('cajero@financia.test')
   const lista = (await pedir('GET', '/vehiculos?porPagina=50')).json()
   autos.push(...lista.datos.map((v: { id: string }) => v.id))
   const db = api.pg.dbDuenio
@@ -283,5 +288,113 @@ describe('al confirmar', () => {
     const r = await pedir('POST', `/ventas/${v.id}/anular`, { motivo: 'Se arrepintió' })
     expect(r.statusCode, r.body).toBe(200)
     expect(r.json().estado).toBe('anulada')
+  })
+})
+
+/** Hoy en Argentina, corrido `dias`: como cuenta la API. */
+const diaArgentino = (dias: number) =>
+  new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' }).format(
+    new Date(Date.now() + dias * 86_400_000),
+  )
+
+describe('la cobranza', () => {
+  /** Tres cuotas de 200.000 sin interés, con la primera vencida hace diez días. */
+  async function creditoAtrasado() {
+    await configurar({ punitorioDiario: 0.1, diasGracia: 0 })
+    const v = await ventaEnBorrador()
+    await guardar(v.id, { ...PLAN, sistema: 'sin_interes', tasaAnual: null, cuotas: 3 })
+    expect((await pedir('POST', `/ventas/${v.id}/confirmar`, {})).statusCode).toBe(200)
+    await api.pg.dbDuenio
+      .update(ventaCuota)
+      .set({ vencimiento: diaArgentino(-10) })
+      .where(and(eq(ventaCuota.ventaId, v.id), eq(ventaCuota.numero, 1)))
+    return v.id
+  }
+  const cobrar = (id: string, importe: string, token = gerente) =>
+    pedir('POST', `/cobranza/creditos/${id}/cobros`, { importe, medio: 'efectivo' }, token)
+
+  it('la cuota vencida corre punitorio, y el crédito sale entre los atrasados', async () => {
+    const id = await creditoAtrasado()
+    const f = (await pedir('GET', `/cobranza/creditos/${id}`)).json()
+    expect(f).toMatchObject({
+      situacion: 'atrasado',
+      cuotasVencidas: 1,
+      diasAtraso: 10,
+      saldo: '600000.00',
+      vencido: '202000.00',
+      deudaTotal: '602000.00',
+      punitorioDiario: '0.1000',
+    })
+    expect(f.cuotasDetalle[0]).toMatchObject({ estado: 'vencida', punitorioPendiente: '2000.00' })
+    const atrasados = (await pedir('GET', '/cobranza/creditos?situacion=atrasado')).json()
+    expect(atrasados.datos.map((c: { ventaId: string }) => c.ventaId)).toContain(id)
+  })
+
+  it('el cajero cobra: primero el punitorio, después la cuota, y queda al día', async () => {
+    const id = await creditoAtrasado()
+    const r = await cobrar(id, '202000', cajero)
+    expect(r.statusCode, r.body).toBe(201)
+    const f = r.json()
+    expect(f.situacion).toBe('al_dia')
+    expect(f.cuotasPagadas).toBe(1)
+    expect(f.recibos[0]).toMatchObject({
+      importe: '202000.00',
+      medio: 'efectivo',
+      estado: 'vigente',
+      imputaciones: [{ cuota: 1, punitorio: '2000.00', aCuota: '200000.00' }],
+    })
+  })
+
+  it('no cobra más de lo que se debe hoy', async () => {
+    const id = await creditoAtrasado()
+    const r = await cobrar(id, '700000')
+    expect(r.statusCode).toBe(422)
+    expect(r.json()).toMatchObject({
+      code: 'MAS_DE_LO_QUE_DEBE',
+      data: { deudaTotal: '602000.00' },
+    })
+  })
+
+  it('los recibos se anulan del último para atrás, y con recibos la venta no se anula', async () => {
+    const id = await creditoAtrasado()
+    const primero = (await cobrar(id, '100000')).json().recibos[0]
+    const segundo = (await cobrar(id, '50000')).json().recibos[0]
+
+    expect(
+      (await pedir('POST', `/ventas/${id}/anular`, { motivo: 'Se arrepintió' })).json(),
+    ).toMatchObject({
+      code: 'CON_COBROS',
+    })
+    const delMedio = await pedir('POST', `/cobranza/cobros/${primero.id}/anular`, {
+      motivo: 'Se cargó dos veces',
+    })
+    expect(delMedio.statusCode).toBe(409)
+    expect(delMedio.json()).toMatchObject({
+      code: 'NO_ES_EL_ULTIMO',
+      data: { numero: segundo.numero },
+    })
+
+    const anulado = await pedir('POST', `/cobranza/cobros/${segundo.id}/anular`, {
+      motivo: 'Se cargó dos veces',
+    })
+    expect(anulado.statusCode, anulado.body).toBe(200)
+    expect(anulado.json().recibos[0]).toMatchObject({
+      estado: 'anulado',
+      anulacionMotivo: 'Se cargó dos veces',
+    })
+    // Lo anulado deja de contar: vuelve a deberse.
+    expect(anulado.json().cuotasDetalle[0].pagado).toBe('98000.00')
+  })
+
+  it('el cajero no anula recibos', async () => {
+    const id = await creditoAtrasado()
+    const recibo = (await cobrar(id, '1000')).json().recibos[0]
+    const r = await pedir(
+      'POST',
+      `/cobranza/cobros/${recibo.id}/anular`,
+      { motivo: 'Me equivoqué' },
+      cajero,
+    )
+    expect(r.statusCode).toBe(403)
   })
 })

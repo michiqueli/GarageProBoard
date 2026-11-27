@@ -11,6 +11,7 @@ import { ControladorCertificados } from './certificados/certificados.controller.
 import { ServicioCertificados } from './certificados/certificados.service.ts'
 import { ControladorClientes } from './clientes/clientes.controller.ts'
 import { ServicioClientes } from './clientes/clientes.service.ts'
+import { ControladorCobranza, ServicioCobranza } from './cobranza/cobranza.ts'
 import { ControladorComprobantes } from './comprobantes/comprobantes.controller.ts'
 import { ServicioComprobantes } from './comprobantes/comprobantes.service.ts'
 import { ModuloBase } from './comun/base.module.ts'
@@ -111,6 +112,7 @@ import { ControladorVentas, ServicioVentas } from './ventas/ventas.ts'
     ControladorMotivosEspera,
     ControladorCartera,
     ControladorVentas,
+    ControladorCobranza,
     ControladorContacto,
     ControladorCostosUnidad,
     ControladorCatalogoServices,
@@ -145,6 +147,7 @@ import { ControladorVentas, ServicioVentas } from './ventas/ventas.ts'
     ServicioMotivosEspera,
     ServicioCartera,
     ServicioVentas,
+    ServicioCobranza,
     ServicioContacto,
     ServicioCostosUnidad,
     ServicioCatalogoServices,
