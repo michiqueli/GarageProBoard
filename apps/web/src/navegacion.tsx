@@ -183,6 +183,18 @@ export const PRINCIPALES: Seccion[] = [
     ),
   },
   {
+    id: 'cobranza',
+    etiqueta: 'Cobranza de cuotas',
+    to: '/cobranza',
+    requiere: accesoDeRuta(contrato.cobranza.listar),
+    icono: (
+      <svg viewBox="0 0 16 16" {...trazo} aria-hidden="true">
+        <rect x="2.5" y="3" width="11" height="10.5" rx="1" />
+        <path d="M2.5 6.5h11M5.5 2v2M10.5 2v2M5.5 9.5l1.5 1.5 3-3" />
+      </svg>
+    ),
+  },
+  {
     id: 'clientes',
     etiqueta: 'Clientes',
     to: '/clientes',

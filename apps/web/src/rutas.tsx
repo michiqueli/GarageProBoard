@@ -477,6 +477,26 @@ const rutaVenta = createRoute({
   ),
 })
 
+const rutaCobranza = createRoute({
+  getParentRoute: () => conSesion,
+  path: 'cobranza',
+  staticData: { pantalla: 'cobranza' },
+  component: lazyRouteComponent(
+    () => import('./modulos/cobranza/PantallaCobranza.tsx'),
+    'PantallaCobranza',
+  ),
+})
+
+const rutaCredito = createRoute({
+  getParentRoute: () => conSesion,
+  path: 'cobranza/$id',
+  staticData: { pantalla: 'cobranza' },
+  component: lazyRouteComponent(
+    () => import('./modulos/cobranza/PantallaCredito.tsx'),
+    'PantallaCredito',
+  ),
+})
+
 const rutaEstaciones = createRoute({
   getParentRoute: () => conSesion,
   path: 'estaciones',
@@ -681,6 +701,8 @@ const arbol = raiz.addChildren([
     rutaConfigStock,
     rutaFichaUnidad,
     rutaVentas,
+    rutaCobranza,
+    rutaCredito,
     rutaNuevaVenta,
     rutaConfigVentas,
     rutaVenta,

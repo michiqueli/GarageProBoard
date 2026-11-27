@@ -147,6 +147,7 @@ function Formulario({ venta: v }: { venta: Venta }) {
   const [cambios, setCambios] = useState(false)
   useCambiosSinGuardar(cambios)
   const puedeFinanciar = usePuedeUsar(contrato.ventas.configFinanciacion)
+  const puedeVerCobranza = usePuedeUsar(contrato.cobranza.ficha)
   const configFin = useQuery({
     queryKey: ['ventas', tenantId, 'config-financiacion'],
     queryFn: () => api.ventas.configFinanciacion(),
@@ -796,7 +797,7 @@ function Formulario({ venta: v }: { venta: Venta }) {
           )}
         </Bloque>
 
-        {(puedeEditar || puedeAnular) && (
+        {(puedeEditar || puedeAnular || (v.plan && puedeVerCobranza)) && (
           <div className="grid gap-2">
             {problema && puedeEditar && <p className="text-etiqueta text-critico">{problema}</p>}
             {v.requiereAutorizacion && puedeEditar && !cambios && (
@@ -823,6 +824,11 @@ function Formulario({ venta: v }: { venta: Venta }) {
                   Confirmar la venta
                 </Boton>
               </>
+            )}
+            {v.estado === 'confirmada' && v.plan && puedeVerCobranza && (
+              <Link to="/cobranza/$id" params={{ id: v.id }} className={clasesBoton()}>
+                Cuenta corriente de las cuotas
+              </Link>
             )}
             {puedeAnular && (
               <Boton

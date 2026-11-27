@@ -25,6 +25,7 @@ export const PANTALLAS = [
   'vehiculos',
   'personal',
   'recepcion',
+  'cobranza',
 ] as const
 
 export type Pantalla = (typeof PANTALLAS)[number]
@@ -42,6 +43,7 @@ export const ETIQUETA_AMBITO: Readonly<Record<Ambito, string>> = {
   vehiculos: 'Vehículos',
   personal: 'Personal y credenciales',
   recepcion: 'Recepción',
+  cobranza: 'Cobranza de cuotas',
 }
 
 export interface DefinicionAccion {
@@ -274,6 +276,16 @@ const POR_PANTALLA: readonly DefinicionAccion[] = [
     etiqueta: 'Registrar cobro',
     porOmision: 'F9',
     reasignable: true,
+  },
+
+  {
+    accion: 'cobranza.cobrar',
+    principal: true,
+    ambito: 'cobranza',
+    etiqueta: 'Cobrar',
+    porOmision: 'F4',
+    reasignable: true,
+    descripcion: 'Abre la confirmación del recibo. Nunca cobra directo.',
   },
 
   {
