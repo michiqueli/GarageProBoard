@@ -1,9 +1,13 @@
 import {
+  DOCUMENTOS_CREDITO,
   ESTADOS_VENTA,
+  FRECUENCIAS_CUOTAS,
+  MAXIMO_CUOTAS,
   MAXIMO_MOTIVO_CARTERA,
   MEDIOS_PAGO_VENTA,
   MINIMO_MOTIVO_CARTERA,
   MONEDAS_UNIDAD,
+  SISTEMAS_CUOTAS,
   TIPOS_CONCEPTO_VENTA,
 } from '@gpb/core'
 import { z } from 'zod'
@@ -31,6 +35,45 @@ const texto = (maximo: number) =>
 export const configVentas = z.object({
   descuentoMaximo: z.number().min(0).max(100).nullable(),
   exigeSaldoCero: z.boolean(),
+})
+
+/** Cómo financia la concesionaria. Ver `docs/tecnicos/ventas-de-unidades.md`, paso 3 b. */
+export const configFinanciacion = z.object({
+  sistema: z.enum(SISTEMAS_CUOTAS),
+  tasaAnual: z.number().min(0).max(999).nullable(),
+  cuotasMaximas: z.number().int().min(1).max(MAXIMO_CUOTAS),
+  frecuencia: z.enum(FRECUENCIAS_CUOTAS),
+  anticipoMinimo: z.number().min(0).max(100).nullable(),
+  punitorioDiario: z.number().gt(0).max(99).nullable(),
+  diasGracia: z.number().int().min(0).max(365),
+  documento: z.enum(DOCUMENTOS_CREDITO),
+})
+
+const cuotaDelPlan = z.object({
+  numero: z.number().int(),
+  vencimiento: z.iso.date(),
+  capital: z.string(),
+  interes: z.string(),
+  importe: z.string(),
+})
+
+/** El plan de cuotas propio de una venta, con las cuotas que salen de él. */
+export const planVenta = z.object({
+  capital: z.string(),
+  sistema: z.enum(SISTEMAS_CUOTAS),
+  tasaAnual: z.string().nullable(),
+  importeCuota: z.string().nullable(),
+  cuotas: z.number().int(),
+  frecuencia: z.enum(FRECUENCIAS_CUOTAS),
+  primerVencimiento: z.iso.date(),
+  documento: z.enum(DOCUMENTOS_CREDITO),
+  /** Lo pactado para la mora; en el borrador, lo que dice hoy la configuración. */
+  punitorioDiario: z.string().nullable(),
+  diasGracia: z.number().int(),
+  detalle: z.array(cuotaDelPlan),
+  interesTotal: z.string(),
+  totalCuotas: z.string(),
+  tasaEfectivaAnual: z.string().nullable(),
 })
 
 export const ventaResumen = z.object({
@@ -85,6 +128,7 @@ export const ventaFicha = ventaResumen.extend({
     descuentos: z.string(),
     total: z.string(),
     pagado: z.string(),
+    financiado: z.string(),
     saldo: z.string(),
     descuentoPorcentaje: z.string(),
     sinConvertir: z.number().int(),
@@ -98,7 +142,9 @@ export const ventaFicha = ventaResumen.extend({
       })
       .nullable(),
   }),
-  /** Si para confirmarla hace falta autorización, por el descuento. */
+  /** Si se financia en cuotas con la concesionaria. */
+  plan: planVenta.nullable(),
+  /** Si para confirmarla hace falta autorización, por el descuento o por el anticipo. */
   requiereAutorizacion: z.boolean(),
   autorizacionMotivo: z.string().nullable(),
   anulacionMotivo: z.string().nullable(),
@@ -136,6 +182,26 @@ const pagoEntrada = z
     message: 'Elegí el usado que entra en parte de pago',
   })
 
+/** El plan de cuotas, como se arma en el borrador. Las cuotas las calcula la API. */
+const planEntrada = z.object({
+  capital: positivo,
+  sistema: z.enum(SISTEMAS_CUOTAS),
+  tasaAnual: importe.refine((v) => Number(v) >= 0, 'La tasa no puede ser negativa').nullish(),
+  importeCuota: positivo.nullish(),
+  cuotas: z.number().int().min(1).max(MAXIMO_CUOTAS),
+  frecuencia: z.enum(FRECUENCIAS_CUOTAS),
+  primerVencimiento: z.iso.date(),
+  documento: z.enum(DOCUMENTOS_CREDITO),
+})
+
+const PLAN_INVALIDO = {
+  PLAN_INVALIDO: {
+    status: 422,
+    message: 'El plan de cuotas no se puede armar así',
+    data: z.object({ motivo: z.string() }),
+  },
+} as const
+
 const NO_ENCONTRADA = { NO_ENCONTRADA: { status: 404, message: 'Esa venta no existe' } } as const
 const ESTADO_INVALIDO = {
   ESTADO_INVALIDO: { status: 409, message: 'Confirmada ya no se modifica: anulala y hacé otra' },
@@ -169,6 +235,27 @@ export const contratoVentas = {
     })
     .input(configVentas)
     .output(configVentas),
+
+  configFinanciacion: conPermiso('financiacion', 'ver', 'Venta')
+    .route({
+      method: 'GET',
+      path: '/ventas/financiacion/configuracion',
+      tags: [TAG],
+      operationId: 'configuracionDeFinanciacion',
+      summary: 'Cómo financia esta concesionaria',
+    })
+    .output(configFinanciacion),
+
+  guardarConfigFinanciacion: conPermiso('financiacion', 'configurar', 'Venta')
+    .route({
+      method: 'PUT',
+      path: '/ventas/financiacion/configuracion',
+      tags: [TAG],
+      operationId: 'guardarConfiguracionDeFinanciacion',
+      summary: 'Elegir cómo financia',
+    })
+    .input(configFinanciacion)
+    .output(configFinanciacion),
 
   listar: conPermiso('ventas', 'ver', 'Venta')
     .route({
@@ -237,9 +324,11 @@ export const contratoVentas = {
         observaciones: texto(1000),
         conceptos: z.array(conceptoEntrada).max(50),
         pagos: z.array(pagoEntrada).max(50),
+        /** El resto en cuotas con la concesionaria. Pide el módulo de financiación propia. */
+        plan: planEntrada.nullish(),
       }),
     )
-    .errors({ ...NO_ENCONTRADA, ...ESTADO_INVALIDO, ...DATO_INVALIDO })
+    .errors({ ...NO_ENCONTRADA, ...ESTADO_INVALIDO, ...DATO_INVALIDO, ...PLAN_INVALIDO })
     .output(ventaFicha),
 
   confirmar: conPermiso('ventas', 'editar', 'Venta')
@@ -267,6 +356,12 @@ export const contratoVentas = {
         message: 'El descuento pasa el máximo: hace falta autorización',
         data: z.object({ descuento: z.string(), maximo: z.number() }),
       },
+      ANTICIPO_BAJO: {
+        status: 409,
+        message: 'El anticipo no llega al mínimo: hace falta autorización',
+        data: z.object({ anticipo: z.string(), minimo: z.number() }),
+      },
+      ...PLAN_INVALIDO,
       SIN_AUTORIZACION: {
         status: 403,
         message: 'Autorizar un descuento mayor lo hace quien tenga ese permiso',
@@ -290,6 +385,13 @@ export const contratoVentas = {
       description: 'Si estaba confirmada, la unidad vuelve a estar disponible.',
     })
     .input(conId.extend({ motivo }))
-    .errors({ ...NO_ENCONTRADA, ...ESTADO_INVALIDO })
+    .errors({
+      ...NO_ENCONTRADA,
+      ...ESTADO_INVALIDO,
+      CON_COBROS: {
+        status: 409,
+        message: 'Tiene cuotas cobradas: anulá sus recibos primero',
+      },
+    })
     .output(ventaFicha),
 }

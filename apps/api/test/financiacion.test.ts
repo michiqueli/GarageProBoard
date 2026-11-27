@@ -1,0 +1,287 @@
+import 'reflect-metadata'
+import { and, eq } from '@gpb/db'
+import { cliente, entidadComercial, tenantModulo } from '@gpb/db/schema'
+import type { NestFastifyApplication } from '@nestjs/platform-fastify'
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { type ApiDePrueba, CLAVE, levantarApi, sembrarConcesionaria } from './fixture.ts'
+
+/**
+ * La financiación propia: el plan de cuotas en la venta, las reglas de la concesionaria y el
+ * crédito que nace al confirmar. Ver `docs/tecnicos/ventas-de-unidades.md`, paso 3 b.
+ */
+
+let api: ApiDePrueba
+let app: NestFastifyApplication
+let gerente: string
+let vendedor: string
+let tenantId: string
+const autos: string[] = []
+let comprador: string
+
+function pedir(
+  method: 'GET' | 'POST' | 'PUT',
+  url: string,
+  payload?: object,
+  token: string = gerente,
+) {
+  return app.inject({
+    method,
+    url: `/api${url}`,
+    headers: { authorization: `Bearer ${token}` },
+    ...(payload ? { payload } : {}),
+  })
+}
+
+async function entrar(email: string) {
+  const r = await app.inject({
+    method: 'POST',
+    url: '/api/auth/iniciar',
+    payload: { email, password: CLAVE, entrega: 'cuerpo' },
+  })
+  expect(r.statusCode, `no pudo entrar ${email}`).toBe(200)
+  return r.json().access as string
+}
+
+/** Dentro de `dias`, en `AAAA-MM-DD`: los vencimientos no pueden estar en el pasado. */
+const dentroDe = (dias: number) =>
+  new Date(Date.now() + dias * 86_400_000).toISOString().slice(0, 10)
+
+let siguiente = 0
+async function ventaEnBorrador() {
+  const u = await pedir('POST', '/stock', {
+    vehiculoId: autos[siguiente++],
+    condicion: '0km',
+    tenencia: 'propia',
+    origen: 'fabrica',
+    precio: '1000000',
+    moneda: 'ARS',
+  })
+  expect(u.statusCode, u.body).toBe(201)
+  const r = await pedir('POST', '/ventas', { unidadId: u.json().id, clienteId: comprador })
+  expect(r.statusCode, r.body).toBe(201)
+  return r.json() as { id: string }
+}
+
+const PLAN = {
+  capital: '600000',
+  sistema: 'frances',
+  tasaAnual: '60',
+  cuotas: 12,
+  frecuencia: 'mensual',
+  primerVencimiento: dentroDe(30),
+  documento: 'pagare',
+}
+
+/** El borrador con un anticipo de 400.000 y el resto en el plan. */
+const guardar = (id: string, plan: object | null = PLAN, anticipo = '400000') =>
+  pedir('PUT', `/ventas/${id}`, {
+    clienteId: comprador,
+    precio: '1000000',
+    moneda: 'ARS',
+    conceptos: [],
+    pagos: [{ medio: 'efectivo', importe: anticipo, moneda: 'ARS' }],
+    plan,
+  })
+
+const CONFIG = {
+  sistema: 'frances',
+  tasaAnual: null,
+  cuotasMaximas: 36,
+  frecuencia: 'mensual',
+  anticipoMinimo: null,
+  punitorioDiario: null,
+  diasGracia: 0,
+  documento: 'ninguno',
+}
+const configurar = (parcial: object) =>
+  pedir('PUT', '/ventas/financiacion/configuracion', { ...CONFIG, ...parcial })
+
+beforeAll(async () => {
+  api = await levantarApi()
+  app = api.app
+  const semilla = await sembrarConcesionaria(api.pg.dbDuenio, {
+    slug: 'financia',
+    email: 'gerente@financia.test',
+    otros: [{ email: 'vendedor@financia.test', rol: 'Vendedor' }],
+    vehiculos: Array.from({ length: 12 }, (_, i) => ({
+      chasis: `9BWZZZ377VT0099${String(i).padStart(2, '0')}`,
+      dominio: `AG${String(100 + i)}FN`,
+    })),
+  })
+  tenantId = semilla.tenant.id
+  gerente = await entrar('gerente@financia.test')
+  vendedor = await entrar('vendedor@financia.test')
+  const lista = (await pedir('GET', '/vehiculos?porPagina=50')).json()
+  autos.push(...lista.datos.map((v: { id: string }) => v.id))
+  const db = api.pg.dbDuenio
+  const [e] = await db
+    .insert(entidadComercial)
+    .values({
+      tenantId,
+      tipoDocumento: 96,
+      numeroDocumento: '30222333',
+      tipoPersona: 'fisica',
+      razonSocial: 'Ríos, Marta',
+      condicionIva: 5,
+    })
+    .returning()
+  await db.insert(cliente).values({ id: e?.id as string, tenantId })
+  comprador = e?.id as string
+}, 180_000)
+
+afterAll(async () => {
+  await api?.cerrar()
+})
+
+beforeEach(async () => {
+  await configurar({})
+})
+
+describe('la configuración', () => {
+  it('sin cargar, la de omisión; guardada, la suya', async () => {
+    const r = await pedir('PUT', '/ventas/financiacion/configuracion', {
+      ...CONFIG,
+      tasaAnual: 48.5,
+      punitorioDiario: 0.1,
+      diasGracia: 5,
+      documento: 'prenda',
+    })
+    expect(r.statusCode, r.body).toBe(200)
+    expect((await pedir('GET', '/ventas/financiacion/configuracion')).json()).toMatchObject({
+      tasaAnual: 48.5,
+      punitorioDiario: 0.1,
+      diasGracia: 5,
+      documento: 'prenda',
+    })
+  })
+
+  it('el vendedor la ve, pero no la cambia', async () => {
+    expect(
+      (await pedir('GET', '/ventas/financiacion/configuracion', undefined, vendedor)).statusCode,
+    ).toBe(200)
+    expect(
+      (await pedir('PUT', '/ventas/financiacion/configuracion', CONFIG, vendedor)).statusCode,
+    ).toBe(403)
+  })
+})
+
+describe('el plan en el borrador', () => {
+  it('lo financiado deja de ser saldo, y las cuotas salen calculadas', async () => {
+    const v = await ventaEnBorrador()
+    const r = await guardar(v.id)
+    expect(r.statusCode, r.body).toBe(200)
+    const f = r.json()
+    expect(f.totales).toMatchObject({
+      total: '1000000.00',
+      pagado: '400000.00',
+      financiado: '600000.00',
+      saldo: '0.00',
+    })
+    expect(f.plan).toMatchObject({ capital: '600000.00', cuotas: 12, documento: 'pagare' })
+    expect(f.plan.detalle).toHaveLength(12)
+    // 60 % nominal anual, 5 % mensual: la cuota francesa de 600.000 en 12 es 67.695,25.
+    expect(f.plan.detalle[0]).toMatchObject({ importe: '67695.25', interes: '30000.00' })
+    expect(Number(f.plan.tasaEfectivaAnual)).toBeCloseTo(79.59, 1)
+  })
+
+  it('sin plan, como siempre', async () => {
+    const v = await ventaEnBorrador()
+    const f = (await guardar(v.id, null)).json()
+    expect(f.plan).toBeNull()
+    expect(f.totales).toMatchObject({ financiado: '0.00', saldo: '600000.00' })
+  })
+
+  it('no financia más de lo que falta pagar', async () => {
+    const v = await ventaEnBorrador()
+    const r = await guardar(v.id, { ...PLAN, capital: '700000' })
+    expect(r.statusCode).toBe(422)
+    expect(r.json()).toMatchObject({
+      code: 'PLAN_INVALIDO',
+      data: { motivo: 'Se financia más de lo que falta pagar: el resto es 600000.00' },
+    })
+  })
+
+  it('respeta las cuotas máximas de la concesionaria y dice por qué no', async () => {
+    await configurar({ cuotasMaximas: 6 })
+    const v = await ventaEnBorrador()
+    const r = await guardar(v.id)
+    expect(r.statusCode).toBe(422)
+    expect(r.json().data.motivo).toBe('Esta concesionaria financia hasta 6 cuotas')
+    expect(
+      (await guardar(v.id, { ...PLAN, sistema: 'directo', tasaAnual: null })).json(),
+    ).toMatchObject({
+      data: { motivo: 'Falta la tasa' },
+    })
+  })
+
+  it('un vencimiento en el pasado no', async () => {
+    const v = await ventaEnBorrador()
+    const r = await guardar(v.id, { ...PLAN, primerVencimiento: '2020-01-10' })
+    expect(r.json().data.motivo).toBe('El primer vencimiento ya pasó')
+  })
+
+  it('sin el módulo de financiación, no hay plan', async () => {
+    const db = api.pg.dbDuenio
+    const donde = and(eq(tenantModulo.tenantId, tenantId), eq(tenantModulo.modulo, 'financiacion'))
+    await db.update(tenantModulo).set({ activo: false }).where(donde)
+    try {
+      const v = await ventaEnBorrador()
+      const r = await guardar(v.id)
+      expect(r.json().data.motivo).toBe('Esta concesionaria no tiene la financiación propia')
+      expect((await pedir('GET', '/ventas/financiacion/configuracion')).statusCode).toBe(403)
+    } finally {
+      await db.update(tenantModulo).set({ activo: true }).where(donde)
+    }
+  })
+})
+
+describe('al confirmar', () => {
+  it('nacen las cuotas, con la mora pactada, y cambiar la configuración no las toca', async () => {
+    await configurar({ punitorioDiario: 0.2, diasGracia: 3 })
+    const v = await ventaEnBorrador()
+    await guardar(v.id)
+    const r = await pedir('POST', `/ventas/${v.id}/confirmar`, {})
+    expect(r.statusCode, r.body).toBe(200)
+    expect(r.json().plan).toMatchObject({ punitorioDiario: '0.2000', diasGracia: 3 })
+    expect(r.json().plan.detalle).toHaveLength(12)
+    expect(r.json().plan.detalle[11].vencimiento > PLAN.primerVencimiento).toBe(true)
+
+    await configurar({ punitorioDiario: 1, diasGracia: 0 })
+    const despues = (await pedir('GET', `/ventas/${v.id}`)).json()
+    expect(despues.plan).toMatchObject({ punitorioDiario: '0.2000', diasGracia: 3 })
+  })
+
+  it('con un anticipo bajo el mínimo pide autorización, y el gerente la da', async () => {
+    await configurar({ anticipoMinimo: 50 })
+    const v = await ventaEnBorrador()
+    const f = (await guardar(v.id)).json()
+    expect(f.requiereAutorizacion).toBe(true)
+
+    const sin = await pedir('POST', `/ventas/${v.id}/confirmar`, {})
+    expect(sin.statusCode).toBe(409)
+    expect(sin.json()).toMatchObject({
+      code: 'ANTICIPO_BAJO',
+      data: { anticipo: '40.0', minimo: 50 },
+    })
+    const vendedorAutoriza = await pedir(
+      'POST',
+      `/ventas/${v.id}/confirmar`,
+      { autorizacion: 'Cliente de la casa' },
+      vendedor,
+    )
+    expect(vendedorAutoriza.statusCode).toBe(403)
+    const con = await pedir('POST', `/ventas/${v.id}/confirmar`, {
+      autorizacion: 'Cliente de la casa',
+    })
+    expect(con.statusCode, con.body).toBe(200)
+  })
+
+  it('la venta financiada se anula mientras no tenga recibos', async () => {
+    const v = await ventaEnBorrador()
+    await guardar(v.id)
+    await pedir('POST', `/ventas/${v.id}/confirmar`, {})
+    const r = await pedir('POST', `/ventas/${v.id}/anular`, { motivo: 'Se arrepintió' })
+    expect(r.statusCode, r.body).toBe(200)
+    expect(r.json().estado).toBe('anulada')
+  })
+})

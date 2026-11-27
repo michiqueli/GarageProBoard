@@ -72,6 +72,8 @@ export interface TotalesVenta {
   /** Lo que paga el comprador: precio, más sus gastos, menos los descuentos. */
   total: string
   pagado: string
+  /** Lo que se paga en cuotas a la concesionaria: no está pagado, pero ya no es saldo. */
+  financiado: string
   saldo: string
   /** Porcentaje del descuento sobre el precio. */
   descuentoPorcentaje: string
@@ -97,6 +99,8 @@ export function totalesDeVenta(datos: {
   pagos: readonly ImporteEnMoneda[]
   /** En la moneda de la venta, o null. */
   costoUnidad: string | null
+  /** El capital del plan de cuotas propio, en la moneda de la venta. */
+  financiado?: string | null
 }): TotalesVenta {
   const suma = {
     gasto_cliente: new Decimal(0),
@@ -118,6 +122,7 @@ export function totalesDeVenta(datos: {
 
   const precio = new Decimal(datos.precio)
   const total = precio.plus(suma.gasto_cliente).minus(suma.descuento)
+  const financiado = new Decimal(datos.financiado ?? 0)
   const neto = precio.minus(suma.descuento)
   const costo = datos.costoUnidad === null ? null : new Decimal(datos.costoUnidad)
   const margen = costo === null ? null : neto.minus(costo).minus(suma.costo_venta)
@@ -128,7 +133,8 @@ export function totalesDeVenta(datos: {
     descuentos: suma.descuento.toFixed(2),
     total: total.toFixed(2),
     pagado: pagado.toFixed(2),
-    saldo: total.minus(pagado).toFixed(2),
+    financiado: financiado.toFixed(2),
+    saldo: total.minus(pagado).minus(financiado).toFixed(2),
     descuentoPorcentaje: precio.greaterThan(0)
       ? suma.descuento.div(precio).times(100).toFixed(1)
       : '0.0',

@@ -1,18 +1,43 @@
 import { contrato, type ventaFicha, type ventaResumen } from '@gpb/contracts'
 import {
+  CONFIG_FINANCIACION_POR_OMISION,
   CONFIG_VENTAS_POR_OMISION,
+  type ConfigFinanciacion,
   type ConfigVentas,
+  calcularCuotas,
+  type DocumentoCredito,
+  type FrecuenciaCuotas,
   importeDePorcentaje,
   type MedioPagoVenta,
   type MonedaUnidad,
+  type PlanCuotas,
+  problemaDelPlan,
+  type SistemaCuotas,
   type TipoConceptoVenta,
+  tasaEfectivaAnual,
   totalesDeUnidad,
   totalesDeVenta,
 } from '@gpb/core'
-import { and, asc, count, type Db, desc, eq, ilike, inArray, isNull, ne, or, sql } from '@gpb/db'
+import {
+  and,
+  asc,
+  count,
+  type Db,
+  desc,
+  eq,
+  ilike,
+  inArray,
+  isNull,
+  modulosVigentes,
+  ne,
+  or,
+  sql,
+} from '@gpb/db'
 import {
   cliente,
+  cobro,
   entidadComercial,
+  financiacionConfig,
   marca,
   modelo,
   sucursal,
@@ -24,7 +49,9 @@ import {
   vehiculo,
   venta,
   ventaConcepto,
+  ventaCuota,
   ventaPago,
+  ventaPlan,
   ventaSecuencia,
   ventasConfig,
 } from '@gpb/db/schema'
@@ -32,6 +59,7 @@ import { Controller, Inject, Injectable, Req } from '@nestjs/common'
 import { implement } from '@orpc/nest'
 import type { FastifyRequest } from 'fastify'
 import type { z } from 'zod'
+import { hoyEnArgentina } from '../comprobantes/comprobantes.service.ts'
 import { auditar } from '../comun/auditoria.ts'
 import { contextoDelPedido, type Sesion } from '../comun/contexto.ts'
 import { DatosDelTenant } from '../comun/datos.ts'
@@ -71,6 +99,38 @@ interface PagoEntrada {
   reservaId?: string | null | undefined
 }
 
+interface PlanEntrada {
+  capital: string
+  sistema: SistemaCuotas
+  tasaAnual?: string | null | undefined
+  importeCuota?: string | null | undefined
+  cuotas: number
+  frecuencia: FrecuenciaCuotas
+  primerVencimiento: string
+  documento: DocumentoCredito
+}
+
+const numeroONull = (v: string | null) => (v === null ? null : Number(v))
+const textoONull = (v: number | null) => (v === null ? null : String(v))
+
+/** Las cuotas de un plan guardado, para mostrarlas: calculadas en el borrador. */
+function planDe(p: typeof ventaPlan.$inferSelect): PlanCuotas {
+  return {
+    capital: p.capital,
+    sistema: p.sistema as SistemaCuotas,
+    tasaAnual: p.tasaAnual,
+    importeCuota: p.importeCuota,
+    cuotas: p.cuotas,
+    frecuencia: p.frecuencia as FrecuenciaCuotas,
+    primerVencimiento: p.primerVencimiento,
+  }
+}
+
+/** Qué parte del total entró como anticipo, en porcentaje. */
+function anticipoDe(pagado: string, total: string): string {
+  return Number(total) > 0 ? ((Number(pagado) / Number(total)) * 100).toFixed(1) : '100.0'
+}
+
 const nombreDe = (v: { marca: string | null; modelo: string | null; anio: number | null }) =>
   [v.marca, v.modelo, v.anio].filter(Boolean).join(' ') || 'Sin marca cargada'
 
@@ -104,6 +164,40 @@ export class ServicioVentas {
         registroId: fila?.id as string,
         accion: 'modificacion',
         despues: { texto: 'Cambió cómo trabaja las ventas' },
+        ip,
+      })
+      return c
+    })
+  }
+
+  configFinanciacion() {
+    return this.datos.transaccion((tx) => this.leerConfigFinanciacion(tx))
+  }
+
+  guardarConfigFinanciacion(c: ConfigFinanciacion, ip?: string) {
+    return this.datos.transaccion(async (tx, sesion) => {
+      const valores = {
+        sistema: c.sistema,
+        tasaAnual: textoONull(c.tasaAnual),
+        cuotasMaximas: c.cuotasMaximas,
+        frecuencia: c.frecuencia,
+        anticipoMinimo: textoONull(c.anticipoMinimo),
+        punitorioDiario: textoONull(c.punitorioDiario),
+        diasGracia: c.diasGracia,
+        documento: c.documento,
+        actualizadoEn: new Date(),
+        actualizadoPor: sesion.usuarioId,
+      }
+      const [fila] = await tx
+        .insert(financiacionConfig)
+        .values({ tenantId: sesion.tenantId, ...valores })
+        .onConflictDoUpdate({ target: financiacionConfig.tenantId, set: valores })
+        .returning({ id: financiacionConfig.id })
+      await auditar(tx, sesion, {
+        tabla: 'financiacion_config',
+        registroId: fila?.id as string,
+        accion: 'modificacion',
+        despues: { texto: 'Cambió cómo financia' },
         ip,
       })
       return c
@@ -231,11 +325,13 @@ export class ServicioVentas {
       observaciones: string | null
       conceptos: ConceptoEntrada[]
       pagos: PagoEntrada[]
+      plan?: PlanEntrada | null | undefined
     },
     ip?: string,
   ) {
     return this.enBorrador(id, async (tx, sesion, v) => {
       await this.controlarCliente(tx, d.clienteId)
+      if (d.plan) await this.controlarPlan(tx, d.plan)
       const usados = d.pagos.flatMap((p) => (p.unidadUsadaId ? [p.unidadUsadaId] : []))
       if (usados.length) {
         const hallados = await tx
@@ -269,6 +365,7 @@ export class ServicioVentas {
         .where(eq(venta.id, id))
       await tx.delete(ventaConcepto).where(eq(ventaConcepto.ventaId, id))
       await tx.delete(ventaPago).where(eq(ventaPago.ventaId, id))
+      await tx.delete(ventaPlan).where(eq(ventaPlan.ventaId, id))
       if (d.conceptos.length) {
         await tx.insert(ventaConcepto).values(
           d.conceptos.map((c, n) => ({
@@ -311,6 +408,30 @@ export class ServicioVentas {
           })),
         )
       }
+      if (d.plan) {
+        await tx.insert(ventaPlan).values({
+          tenantId: sesion.tenantId,
+          ventaId: id,
+          capital: d.plan.capital,
+          sistema: d.plan.sistema,
+          tasaAnual: d.plan.tasaAnual ?? null,
+          importeCuota: d.plan.importeCuota ?? null,
+          cuotas: d.plan.cuotas,
+          frecuencia: d.plan.frecuencia,
+          primerVencimiento: d.plan.primerVencimiento,
+          documento: d.plan.documento,
+        })
+        // Con los conceptos y los pagos ya guardados: no se financia más de lo que falta.
+        const [guardada] = await tx.select().from(venta).where(eq(venta.id, id))
+        const t = await this.totales(tx, guardada as typeof venta.$inferSelect, false)
+        if (Number(t.saldo) < 0) {
+          throw new ErrorVentas('PLAN_INVALIDO', {
+            motivo: `Se financia más de lo que falta pagar: el resto es ${(
+              Number(t.saldo) + Number(d.plan.capital)
+            ).toFixed(2)}`,
+          })
+        }
+      }
       await this.auditar(tx, sesion, id, 'modificacion', `Guardó la venta ${v.numero}`, ip)
     })
   }
@@ -348,6 +469,22 @@ export class ServicioVentas {
         })
       }
       if (pasa && !puedeAutorizar) throw new ErrorVentas('SIN_AUTORIZACION')
+      // El plan se vuelve a mirar: entre el borrador y hoy pudo pasar el vencimiento, o
+      // apagarse el módulo.
+      const fin = t.plan ? await this.leerConfigFinanciacion(tx) : null
+      if (t.plan && fin) {
+        await this.controlarPlan(tx, {
+          ...planDe(t.plan),
+          documento: t.plan.documento as DocumentoCredito,
+        })
+        const anticipo = anticipoDe(t.pagado, t.total)
+        if (fin.anticipoMinimo !== null && Number(anticipo) < fin.anticipoMinimo) {
+          if (!autorizacion) {
+            throw new ErrorVentas('ANTICIPO_BAJO', { anticipo, minimo: fin.anticipoMinimo })
+          }
+          if (!puedeAutorizar) throw new ErrorVentas('SIN_AUTORIZACION')
+        }
+      }
       // Vender una unidad reservada para otro es pasar esa reserva por encima: es lo mismo.
       if (ajenas.length && !autorizacion) {
         throw new ErrorVentas('RESERVADA_PARA_OTRO', { cliente: ajenas[0]?.nombre })
@@ -384,6 +521,20 @@ export class ServicioVentas {
         .update(unidad)
         .set({ estado: 'vendida', actualizadoEn: ahora })
         .where(eq(unidad.id, v.unidadId))
+      if (t.plan && fin) {
+        // Lo pactado queda en el crédito: cambiar la configuración mañana no lo toca.
+        await tx
+          .update(ventaPlan)
+          .set({ punitorioDiario: textoONull(fin.punitorioDiario), diasGracia: fin.diasGracia })
+          .where(eq(ventaPlan.id, t.plan.id))
+        await tx.insert(ventaCuota).values(
+          calcularCuotas(planDe(t.plan)).map((q) => ({
+            tenantId: sesion.tenantId,
+            ventaId: id,
+            ...q,
+          })),
+        )
+      }
       await tx
         .update(venta)
         .set({
@@ -411,6 +562,12 @@ export class ServicioVentas {
       const [v] = await tx.select().from(venta).where(eq(venta.id, id)).for('update')
       if (!v) throw new ErrorVentas('NO_ENCONTRADA')
       if (v.estado === 'anulada') throw new ErrorVentas('ESTADO_INVALIDO')
+      const [cobrado] = await tx
+        .select({ id: cobro.id })
+        .from(cobro)
+        .where(and(eq(cobro.ventaId, id), eq(cobro.estado, 'vigente')))
+        .limit(1)
+      if (cobrado) throw new ErrorVentas('CON_COBROS')
       const ahora = new Date()
       if (v.estado === 'confirmada') {
         await tx
@@ -456,6 +613,43 @@ export class ServicioVentas {
   private async controlarCliente(tx: Db, id: string) {
     const [c] = await tx.select({ id: cliente.id }).from(cliente).where(eq(cliente.id, id))
     if (!c) throw new ErrorVentas('DATO_INVALIDO')
+  }
+
+  /** Que la concesionaria financie, y que el plan se pueda armar con sus reglas. */
+  private async controlarPlan(tx: Db, plan: PlanEntrada) {
+    const invalido = (motivo: string) => new ErrorVentas('PLAN_INVALIDO', { motivo })
+    if (!(await modulosVigentes(tx)).includes('financiacion')) {
+      throw invalido('Esta concesionaria no tiene la financiación propia')
+    }
+    const config = await this.leerConfigFinanciacion(tx)
+    const problema = problemaDelPlan({
+      ...plan,
+      tasaAnual: plan.tasaAnual ?? null,
+      importeCuota: plan.importeCuota ?? null,
+    })
+    if (problema) throw invalido(problema)
+    if (plan.cuotas > config.cuotasMaximas) {
+      throw invalido(`Esta concesionaria financia hasta ${config.cuotasMaximas} cuotas`)
+    }
+    if (plan.primerVencimiento < hoyEnArgentina()) {
+      throw invalido('El primer vencimiento ya pasó')
+    }
+  }
+
+  private async leerConfigFinanciacion(tx: Db): Promise<ConfigFinanciacion> {
+    const [c] = await tx.select().from(financiacionConfig)
+    return c
+      ? {
+          sistema: c.sistema as SistemaCuotas,
+          tasaAnual: numeroONull(c.tasaAnual),
+          cuotasMaximas: c.cuotasMaximas,
+          frecuencia: c.frecuencia as FrecuenciaCuotas,
+          anticipoMinimo: numeroONull(c.anticipoMinimo),
+          punitorioDiario: numeroONull(c.punitorioDiario),
+          diasGracia: c.diasGracia,
+          documento: c.documento as DocumentoCredito,
+        }
+      : { ...CONFIG_FINANCIACION_POR_OMISION }
   }
 
   private async leerConfig(tx: Db): Promise<ConfigVentas> {
@@ -530,9 +724,11 @@ export class ServicioVentas {
       .from(ventaPago)
       .where(eq(ventaPago.ventaId, v.id))
       .orderBy(asc(ventaPago.orden))
+    const [plan] = await tx.select().from(ventaPlan).where(eq(ventaPlan.ventaId, v.id))
     return {
       conceptos,
       pagos,
+      plan: plan ?? null,
       ...totalesDeVenta({
         precio: v.precio,
         moneda: v.moneda as MonedaUnidad,
@@ -548,7 +744,62 @@ export class ServicioVentas {
           cotizacion: p.cotizacion,
         })),
         costoUnidad: conRentabilidad ? await this.costoUnidad(tx, v) : null,
+        financiado: plan?.capital ?? null,
       }),
+    }
+  }
+
+  /**
+   * El plan como se muestra: en el borrador, las cuotas calculadas y la mora que dice hoy la
+   * configuración; confirmada, las cuotas generadas y lo que se pactó.
+   */
+  private async planDeFicha(
+    tx: Db,
+    v: typeof venta.$inferSelect,
+    p: typeof ventaPlan.$inferSelect,
+  ): Promise<NonNullable<FichaVenta['plan']>> {
+    const borrador = v.estado === 'borrador'
+    const guardadas = borrador
+      ? []
+      : await tx
+          .select({
+            numero: ventaCuota.numero,
+            vencimiento: ventaCuota.vencimiento,
+            capital: ventaCuota.capital,
+            interes: ventaCuota.interes,
+            importe: ventaCuota.importe,
+          })
+          .from(ventaCuota)
+          .where(eq(ventaCuota.ventaId, v.id))
+          .orderBy(asc(ventaCuota.numero))
+    // Un borrador viejo puede no cerrar con las reglas de hoy: se muestra sin cuotas.
+    const detalle = borrador
+      ? problemaDelPlan(planDe(p))
+        ? []
+        : calcularCuotas(planDe(p))
+      : guardadas.length
+        ? guardadas
+        : []
+    const mora = borrador ? await this.leerConfigFinanciacion(tx) : null
+    const suma = (k: 'interes' | 'importe') =>
+      detalle.reduce((acc, q) => acc + Math.round(Number(q[k]) * 100), 0) / 100
+    return {
+      capital: p.capital,
+      sistema: p.sistema as SistemaCuotas,
+      tasaAnual: p.tasaAnual,
+      importeCuota: p.importeCuota,
+      cuotas: p.cuotas,
+      frecuencia: p.frecuencia as FrecuenciaCuotas,
+      primerVencimiento: p.primerVencimiento,
+      documento: p.documento as DocumentoCredito,
+      punitorioDiario: mora ? textoONull(mora.punitorioDiario) : p.punitorioDiario,
+      diasGracia: mora ? mora.diasGracia : p.diasGracia,
+      detalle,
+      interesTotal: suma('interes').toFixed(2),
+      totalCuotas: suma('importe').toFixed(2),
+      tasaEfectivaAnual: detalle.length
+        ? tasaEfectivaAnual(p.capital, detalle, p.frecuencia as FrecuenciaCuotas)
+        : null,
     }
   }
 
@@ -624,6 +875,10 @@ export class ServicioVentas {
           .where(inArray(unidad.id, usadosIds))
       : []
     const config = await this.leerConfig(tx)
+    const plan = t.plan ? await this.planDeFicha(tx, v, t.plan) : null
+    const fin = t.plan && v.estado === 'borrador' ? await this.leerConfigFinanciacion(tx) : null
+    const anticipoBajo =
+      fin?.anticipoMinimo != null && Number(anticipoDe(t.pagado, t.total)) < fin.anticipoMinimo
 
     return {
       ...resumen,
@@ -662,15 +917,18 @@ export class ServicioVentas {
         descuentos: t.descuentos,
         total: t.total,
         pagado: t.pagado,
+        financiado: t.financiado,
         saldo: t.saldo,
         descuentoPorcentaje: t.descuentoPorcentaje,
         sinConvertir: t.sinConvertir,
         rentabilidad: t.rentabilidad,
       },
+      plan,
       requiereAutorizacion:
         v.estado === 'borrador' &&
-        config.descuentoMaximo !== null &&
-        Number(t.descuentoPorcentaje) > config.descuentoMaximo,
+        (anticipoBajo ||
+          (config.descuentoMaximo !== null &&
+            Number(t.descuentoPorcentaje) > config.descuentoMaximo)),
       autorizacionMotivo: v.autorizacionMotivo,
       anulacionMotivo: v.anulacionMotivo,
     }
@@ -700,6 +958,18 @@ export class ControladorVentas {
   guardarConfig(@Req() pedido: FastifyRequest) {
     return implement(c.guardarConfig).handler(({ input }) =>
       this.servicio.guardarConfig(input, pedido.ip),
+    )
+  }
+
+  @Operacion(c.configFinanciacion)
+  configFinanciacion() {
+    return implement(c.configFinanciacion).handler(() => this.servicio.configFinanciacion())
+  }
+
+  @Operacion(c.guardarConfigFinanciacion)
+  guardarConfigFinanciacion(@Req() pedido: FastifyRequest) {
+    return implement(c.guardarConfigFinanciacion).handler(({ input }) =>
+      this.servicio.guardarConfigFinanciacion(input, pedido.ip),
     )
   }
 

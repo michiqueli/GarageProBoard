@@ -14,6 +14,8 @@ const ventas = {
   guardar: vi.fn(),
   confirmar: vi.fn(),
   anular: vi.fn(),
+  configFinanciacion: vi.fn(),
+  guardarConfigFinanciacion: vi.fn(),
 }
 const renovar = vi.fn()
 const clientes = { listar: vi.fn(), crear: vi.fn() }
@@ -272,5 +274,146 @@ describe('el comprador que no es cliente', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     expect(screen.getByText('Transportes del Sur SA')).toBeDefined()
     expect(screen.getByRole('button', { name: 'Cambiar' })).toBeDefined()
+  })
+})
+
+const CONFIG_FIN = {
+  sistema: 'frances',
+  tasaAnual: 60,
+  cuotasMaximas: 36,
+  frecuencia: 'mensual',
+  anticipoMinimo: null,
+  punitorioDiario: 0.1,
+  diasGracia: 5,
+  documento: 'pagare',
+}
+
+describe('la financiación propia', () => {
+  it('financia el resto en cuotas, las muestra al tipear y manda el plan', async () => {
+    ventas.configFinanciacion.mockResolvedValue(CONFIG_FIN)
+    ventas.guardar.mockResolvedValue(FICHA)
+    await montarApp(`/ventas/${ID}`)
+
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Financiar el resto en cuotas' }),
+    )
+    const plan = screen.getByRole('region', { name: 'Plan de cuotas' })
+    expect((within(plan).getByLabelText('Se financia') as HTMLInputElement).value).toBe('330000')
+    expect(within(plan).getAllByRole('row')).toHaveLength(13)
+    expect(within(plan).getByText('Tasa efectiva anual')).toBeDefined()
+
+    const totales = screen.getByRole('region', { name: 'Totales' })
+    expect(within(totales).getByText('En cuotas')).toBeDefined()
+
+    const cuotas = within(plan).getByLabelText('Cuotas (hasta 36)')
+    await userEvent.clear(cuotas)
+    await userEvent.type(cuotas, '48')
+    expect(within(plan).getByText('Esta concesionaria financia hasta 36 cuotas.')).toBeDefined()
+    await userEvent.clear(cuotas)
+    await userEvent.type(cuotas, '6')
+    expect(within(plan).getAllByRole('row')).toHaveLength(7)
+
+    await userEvent.click(screen.getByRole('button', { name: /^Guardar/ }))
+    await waitFor(() =>
+      expect(ventas.guardar).toHaveBeenCalledWith(
+        expect.objectContaining({
+          plan: expect.objectContaining({
+            capital: '330000',
+            sistema: 'frances',
+            tasaAnual: '60',
+            cuotas: 6,
+            documento: 'pagare',
+          }),
+        }),
+      ),
+    )
+  })
+
+  it('confirmada, muestra lo que se pactó, con la mora', async () => {
+    ventas.ficha.mockResolvedValue({
+      ...FICHA,
+      estado: 'confirmada',
+      requiereAutorizacion: false,
+      totales: { ...FICHA.totales, financiado: '330000.00', saldo: '0.00' },
+      plan: {
+        capital: '330000.00',
+        sistema: 'directo',
+        tasaAnual: '36.0000',
+        importeCuota: null,
+        cuotas: 2,
+        frecuencia: 'mensual',
+        primerVencimiento: '2026-12-10',
+        documento: 'prenda',
+        punitorioDiario: '0.1000',
+        diasGracia: 5,
+        detalle: [
+          {
+            numero: 1,
+            vencimiento: '2026-12-10',
+            capital: '165000.00',
+            interes: '9900.00',
+            importe: '174900.00',
+          },
+          {
+            numero: 2,
+            vencimiento: '2027-01-10',
+            capital: '165000.00',
+            interes: '9900.00',
+            importe: '174900.00',
+          },
+        ],
+        interesTotal: '19800.00',
+        totalCuotas: '349800.00',
+        tasaEfectivaAnual: '43.03',
+      },
+    })
+    await montarApp(`/ventas/${ID}`)
+
+    const plan = await screen.findByRole('region', { name: 'Plan de cuotas' })
+    expect(
+      within(plan).getByText(/Interés directo al 36 % nominal anual · Firma Prenda/),
+    ).toBeDefined()
+    expect(within(plan).getByText('0,1 % diario, 5 días de gracia')).toBeDefined()
+    expect(within(plan).getAllByText('$ 174.900,00')).toHaveLength(2)
+    expect(within(plan).queryByRole('button', { name: /Quitar el plan/ })).toBeNull()
+  })
+
+  it('el anticipo bajo el mínimo pide el motivo al confirmar', async () => {
+    ventas.configFinanciacion.mockResolvedValue(CONFIG_FIN)
+    ventas.confirmar
+      .mockRejectedValueOnce(
+        new ORPCError('ANTICIPO_BAJO', { status: 409, data: { anticipo: '20.0', minimo: 30 } }),
+      )
+      .mockResolvedValueOnce({ ...FICHA, estado: 'confirmada', requiereAutorizacion: false })
+    await montarApp(`/ventas/${ID}`)
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Confirmar la venta' }))
+    const pregunta = await screen.findByRole('alertdialog')
+    await userEvent.click(within(pregunta).getByRole('button', { name: 'Confirmar la venta' }))
+    const dialogo = await screen.findByRole('alertdialog')
+    expect(
+      within(dialogo).getByText('El anticipo es del 20.0 %, y el mínimo es 30 %'),
+    ).toBeDefined()
+  })
+
+  it('la configuración guarda cómo financia junto con lo demás', async () => {
+    ventas.config.mockResolvedValue({ descuentoMaximo: null, exigeSaldoCero: false })
+    ventas.configFinanciacion.mockResolvedValue(CONFIG_FIN)
+    ventas.guardarConfig.mockResolvedValue({})
+    ventas.guardarConfigFinanciacion.mockResolvedValue({})
+    await montarApp('/ventas/configuracion')
+
+    const punitorio = await screen.findByLabelText('Punitorio (% diario sobre lo vencido)')
+    expect((punitorio as HTMLInputElement).value).toBe('0,1')
+    await userEvent.clear(punitorio)
+    await userEvent.type(punitorio, '0,05')
+    await userEvent.click(screen.getByRole('button', { name: /^Guardar/ }))
+
+    await waitFor(() =>
+      expect(ventas.guardarConfigFinanciacion).toHaveBeenCalledWith(
+        expect.objectContaining({ punitorioDiario: 0.05, tasaAnual: 60, documento: 'pagare' }),
+      ),
+    )
+    expect(ventas.guardarConfig).toHaveBeenCalled()
   })
 })

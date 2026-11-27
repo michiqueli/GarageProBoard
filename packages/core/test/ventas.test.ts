@@ -53,3 +53,17 @@ describe('un porcentaje del precio', () => {
     expect(importeDePorcentaje('999.99', '3.333')).toBe('33.33')
   })
 })
+
+describe('lo financiado', () => {
+  it('el plan de cuotas propio deja de ser saldo, sin contar como pagado', () => {
+    const t = totalesDeVenta({
+      precio: '1000',
+      moneda: 'ARS',
+      conceptos: [],
+      pagos: [pesos('400')],
+      costoUnidad: null,
+      financiado: '600',
+    })
+    expect(t).toMatchObject({ pagado: '400.00', financiado: '600.00', saldo: '0.00' })
+  })
+})

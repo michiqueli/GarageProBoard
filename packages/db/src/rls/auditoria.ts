@@ -82,6 +82,11 @@ export const TABLAS_AUDITADAS: readonly TablaAuditada[] = [
   },
   { tabla: 'venta' },
   {
+    tabla: 'financiacion_config',
+    nota: 'Cómo financia: la tasa y los punitorios con los que arranca cada plan.',
+  },
+  { tabla: 'cobro' },
+  {
     tabla: 'unidad_concepto',
     nota: 'Lo que costó cada unidad: es de donde sale el margen, y lo que se mira si no cierra.',
   },
@@ -211,6 +216,10 @@ export const TABLAS_SIN_AUDITAR: Readonly<
   venta_concepto:
     'Se reemplazan enteros con el borrador, que sí se audita; confirmada, ya no se tocan.',
   venta_pago: 'Igual que los conceptos: van con la venta, que se audita.',
+  venta_plan: 'Igual que los pagos: va con la venta, que se audita; confirmada, ya no cambia.',
+  venta_cuota: 'Se generan una vez, al confirmar la venta, que se audita, y no se tocan.',
+  cobro_secuencia: 'Es un contador: lo numerado se audita en el recibo.',
+  cobro_imputacion: 'Se escribe una vez con su recibo, que se audita, y no se toca.',
   service_catalogo_item:
     'Se reemplazan enteros con su service, que sí se audita: importar un catálogo serían miles de filas de ruido.',
   orden_item:

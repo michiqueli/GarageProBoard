@@ -44,6 +44,8 @@ export type TablaAuditada =
   | 'cartera_config'
   | 'venta'
   | 'ventas_config'
+  | 'financiacion_config'
+  | 'cobro'
   | 'titularidad'
   | 'dispositivo'
 

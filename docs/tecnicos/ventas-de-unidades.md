@@ -185,8 +185,12 @@ En Ventas → Configuración, con el módulo prendido.
 ### Los pasos
 
 1. ✅ El cálculo: sistemas, vencimientos, tasa efectiva, punitorios e imputación.
-2. La venta con plan: el resto en cuotas en el borrador; confirmar genera el crédito.
-3. El plan en la pantalla de la venta, y sus opciones.
+2. ✅ La venta con plan: el resto en cuotas en el borrador; confirmar genera las cuotas y les
+   copia la mora que dice la configuración. Lo financiado no es pagado, pero deja de ser saldo.
+   Un anticipo bajo el mínimo pide autorización, como el descuento. Con recibos, la venta no se
+   anula: primero los recibos.
+3. ✅ El plan en la pantalla de la venta, con las cuotas a la vista mientras se escribe, y sus
+   opciones en Ventas → Configuración.
 4. La cobranza en Caja: recibo numerado, imputación y punitorios. El recibo se anula con motivo,
    del último para atrás.
 5. La cuenta corriente del cliente, el listado de atrasados y el aviso por mail.

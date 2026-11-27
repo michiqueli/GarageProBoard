@@ -17,6 +17,14 @@ import { mensajeGeneral } from '../../sesion/consultas.ts'
 import { usePuedeUsar } from '../../sesion/permisos.ts'
 import { useAtajo, useCambiosSinGuardar, useVolver } from '../../teclado/index.ts'
 import { fechaCorta, importeUnidad, nombreUnidad } from '../stock/stock.tsx'
+import {
+  BloquePlan,
+  hoyAca,
+  leerPlan,
+  type PlanForm,
+  planDeVenta,
+  planNuevo,
+} from './BloquePlan.tsx'
 import { EstadoVenta } from './PantallaVentas.tsx'
 import { MEDIO_PAGO, nombreVenta, opcionesDe, TIPO_CONCEPTO, type Venta } from './ventas.ts'
 
@@ -135,8 +143,16 @@ function Formulario({ venta: v }: { venta: Venta }) {
       reservaId: p.reservaId,
     })),
   )
+  const [plan, setPlan] = useState<PlanForm | null>(() => (v.plan ? planDeVenta(v.plan) : null))
   const [cambios, setCambios] = useState(false)
   useCambiosSinGuardar(cambios)
+  const puedeFinanciar = usePuedeUsar(contrato.ventas.configFinanciacion)
+  const configFin = useQuery({
+    queryKey: ['ventas', tenantId, 'config-financiacion'],
+    queryFn: () => api.ventas.configFinanciacion(),
+    enabled: puedeFinanciar && puedeEditar,
+  })
+  const cuotasMaximas = configFin.data?.cuotasMaximas ?? null
   useVolver(() => void navegar({ to: '/ventas' }))
 
   const usados = useQuery({
@@ -201,8 +217,12 @@ function Formulario({ venta: v }: { venta: Venta }) {
           : [],
       ),
       costoUnidad: moneda === v.moneda ? costoUnidad : null,
+      financiado: plan ? valido(plan.capital) : null,
     })
-  }, [precio, moneda, conceptos, pagos, costoUnidad, v.moneda])
+  }, [precio, moneda, conceptos, pagos, costoUnidad, v.moneda, plan])
+  const planLeido = plan ? leerPlan(plan, cuotasMaximas) : null
+  /** Lo que falta sin contar el plan: lo que el plan puede financiar. */
+  const resto = (Number(totales.saldo) + Number(totales.financiado)).toFixed(2)
 
   const problema = !cliente
     ? 'Falta el comprador'
@@ -223,7 +243,11 @@ function Formulario({ venta: v }: { venta: Venta }) {
                 (p.medio === 'usado' && !p.unidadUsadaId),
             )
           ? 'Revisá los pagos: importe, y el usado si es en parte de pago'
-          : null
+          : planLeido && 'problema' in planLeido
+            ? `Revisá el plan de cuotas: ${planLeido.problema.toLowerCase()}`
+            : Number(totales.saldo) < 0 && plan
+              ? 'Se financia más de lo que falta pagar'
+              : null
 
   const poner = async (f: Venta) => {
     cache.setQueryData(['ventas', tenantId, 'ficha', v.id], f)
@@ -263,6 +287,10 @@ function Formulario({ venta: v }: { venta: Venta }) {
           unidadUsadaId: p.medio === 'usado' ? p.unidadUsadaId : null,
           reservaId: p.reservaId,
         })),
+        plan:
+          planLeido && 'plan' in planLeido && plan
+            ? { ...planLeido.plan, documento: plan.documento }
+            : null,
       }),
     onSuccess: poner,
     meta: { exito: 'Venta guardada', error: mensajeGeneral },
@@ -274,18 +302,28 @@ function Formulario({ venta: v }: { venta: Venta }) {
     onError: async (error) => {
       if (
         error instanceof ORPCError &&
-        (error.code === 'REQUIERE_AUTORIZACION' || error.code === 'RESERVADA_PARA_OTRO')
+        (error.code === 'REQUIERE_AUTORIZACION' ||
+          error.code === 'ANTICIPO_BAJO' ||
+          error.code === 'RESERVADA_PARA_OTRO')
       ) {
-        const datos = error.data as { descuento?: string; maximo?: number; cliente?: string }
+        const datos = error.data as {
+          descuento?: string
+          maximo?: number
+          anticipo?: string
+          minimo?: number
+          cliente?: string
+        }
         const motivo = await preguntar({
           titulo:
             error.code === 'REQUIERE_AUTORIZACION'
               ? `El descuento es del ${datos.descuento} %, y el máximo es ${datos.maximo} %`
-              : `La unidad está reservada para ${datos.cliente}`,
+              : error.code === 'ANTICIPO_BAJO'
+                ? `El anticipo es del ${datos.anticipo} %, y el mínimo es ${datos.minimo} %`
+                : `La unidad está reservada para ${datos.cliente}`,
           texto:
-            error.code === 'REQUIERE_AUTORIZACION'
-              ? 'Confirmarla igual queda autorizado a tu nombre, con el motivo.'
-              : 'Esa reserva se libera, y queda escrito por qué.',
+            error.code === 'RESERVADA_PARA_OTRO'
+              ? 'Esa reserva se libera, y queda escrito por qué.'
+              : 'Confirmarla igual queda autorizado a tu nombre, con el motivo.',
           confirmar: 'Autorizar y confirmar',
           peligro: true,
           campo: { etiqueta: 'Por qué', valor: '', validar: validarMotivo },
@@ -309,7 +347,7 @@ function Formulario({ venta: v }: { venta: Venta }) {
     if (cambios) await guardar.mutateAsync()
     const si = await confirmar({
       titulo: `¿Confirmar la ${nombreVenta(v.numero).toLowerCase()}?`,
-      texto: `La unidad queda vendida a ${cliente?.razonSocial} y sus reservas se cierran. Después sólo se puede anular.`,
+      texto: `La unidad queda vendida a ${cliente?.razonSocial} y sus reservas se cierran.${plan ? ' Se generan las cuotas del plan.' : ''} Después sólo se puede anular.`,
       confirmar: 'Confirmar la venta',
     })
     if (si) confirmarVenta.mutate(null)
@@ -676,6 +714,40 @@ function Formulario({ venta: v }: { venta: Venta }) {
             )}
           </ul>
         </Bloque>
+
+        {plan ? (
+          <BloquePlan
+            venta={v}
+            plan={plan}
+            editable={puedeEditar}
+            moneda={moneda}
+            resto={resto}
+            cuotasMaximas={cuotasMaximas}
+            onCambiar={(parcial) => {
+              tocar()
+              setPlan((x) => (x ? { ...x, ...parcial } : x))
+            }}
+            onQuitar={() => {
+              tocar()
+              setPlan(null)
+            }}
+          />
+        ) : (
+          puedeEditar &&
+          puedeFinanciar &&
+          configFin.data && (
+            <div>
+              <Boton
+                onClick={() => {
+                  tocar()
+                  setPlan(planNuevo(configFin.data, resto, hoyAca()))
+                }}
+              >
+                Financiar el resto en cuotas
+              </Boton>
+            </div>
+          )
+        )}
       </div>
 
       <aside className="grid content-start gap-3">
@@ -692,6 +764,7 @@ function Formulario({ venta: v }: { venta: Venta }) {
             />
             <Total nombre="Total" valor={importeUnidad(totales.total, moneda)} fuerte />
             <Total nombre="Pagado" valor={importeUnidad(totales.pagado, moneda)} />
+            {plan && <Total nombre="En cuotas" valor={importeUnidad(totales.financiado, moneda)} />}
             <Total
               nombre="Saldo"
               valor={importeUnidad(totales.saldo, moneda)}
@@ -728,7 +801,9 @@ function Formulario({ venta: v }: { venta: Venta }) {
             {problema && puedeEditar && <p className="text-etiqueta text-critico">{problema}</p>}
             {v.requiereAutorizacion && puedeEditar && !cambios && (
               <p className="text-etiqueta text-atencion">
-                El descuento pasa el máximo: confirmarla pide autorización.
+                {plan
+                  ? 'El descuento o el anticipo no están dentro de lo permitido: confirmarla pide autorización.'
+                  : 'El descuento pasa el máximo: confirmarla pide autorización.'}
               </p>
             )}
             {puedeEditar && (

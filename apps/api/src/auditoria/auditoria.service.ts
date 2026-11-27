@@ -747,6 +747,8 @@ const NOMBRE_TABLA: Record<string, string> = {
   unidad_concepto: 'un costo de una unidad',
   venta: 'una venta',
   ventas_config: 'cómo trabaja las ventas',
+  financiacion_config: 'cómo financia',
+  cobro: 'un recibo de cuotas',
   marca: 'la marca',
   modelo: 'el modelo',
   vehiculo: 'el vehículo',

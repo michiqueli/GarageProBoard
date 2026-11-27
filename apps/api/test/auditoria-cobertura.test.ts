@@ -89,6 +89,7 @@ const AUDITAN: readonly string[] = [
   'costosUnidad.agregar',
   'costosUnidad.anular',
   'ventas.guardarConfig',
+  'ventas.guardarConfigFinanciacion',
   'ventas.crear',
   'ventas.guardar',
   'ventas.confirmar',
