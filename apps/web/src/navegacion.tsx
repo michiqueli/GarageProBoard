@@ -207,6 +207,19 @@ export const PRINCIPALES: Seccion[] = [
     ),
   },
   {
+    id: 'comisiones',
+    etiqueta: 'Comisiones',
+    to: '/comisiones',
+    requiere: accesoDeRuta(contrato.comisiones.listar),
+    icono: (
+      <svg viewBox="0 0 16 16" {...trazo} aria-hidden="true">
+        <circle cx="5.5" cy="5" r="2" />
+        <path d="M2 13c0-2 1.5-3.5 3.5-3.5S9 11 9 13" />
+        <path d="M11.5 4v8M13.5 5.5c0-.8-.9-1.5-2-1.5s-2 .7-2 1.5.9 1.2 2 1.5 2 .7 2 1.5-.9 1.5-2 1.5-2-.7-2-1.5" />
+      </svg>
+    ),
+  },
+  {
     id: 'clientes',
     etiqueta: 'Clientes',
     to: '/clientes',

@@ -542,6 +542,33 @@ const rutaTramite = createRoute({
   ),
 })
 
+const rutaComisiones = createRoute({
+  getParentRoute: () => conSesion,
+  path: 'comisiones',
+  component: lazyRouteComponent(
+    () => import('./modulos/comisiones/PantallaComisiones.tsx'),
+    'PantallaComisiones',
+  ),
+})
+
+const rutaConfigComisiones = createRoute({
+  getParentRoute: () => conSesion,
+  path: 'comisiones/configuracion',
+  component: lazyRouteComponent(
+    () => import('./modulos/comisiones/PantallaConfigComisiones.tsx'),
+    'PantallaConfigComisiones',
+  ),
+})
+
+const rutaLiquidacion = createRoute({
+  getParentRoute: () => conSesion,
+  path: 'comisiones/$id',
+  component: lazyRouteComponent(
+    () => import('./modulos/comisiones/PantallaLiquidacion.tsx'),
+    'PantallaLiquidacion',
+  ),
+})
+
 const rutaEstaciones = createRoute({
   getParentRoute: () => conSesion,
   path: 'estaciones',
@@ -753,6 +780,9 @@ const arbol = raiz.addChildren([
     rutaFormularios,
     rutaGestores,
     rutaTramite,
+    rutaComisiones,
+    rutaConfigComisiones,
+    rutaLiquidacion,
     rutaNuevaVenta,
     rutaConfigVentas,
     rutaVenta,

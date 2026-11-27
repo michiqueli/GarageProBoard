@@ -24,7 +24,7 @@ Son dos módulos, ya separados en [el mapa](modulos-del-sistema.md): **cartera**
 | ✅ 3 b | Financiación propia: anticipo, plan de cuotas, cobranza y mora | financiacion |
 | ✅ 4 | Factura, preparación y entrega, con autorización | ventas |
 | ✅ 5 | Gestoría, patentamiento y prenda: ver [gestoría](gestoria.md) | gestoria |
-| 6 | Comisiones de los vendedores | ventas |
+| ✅ 6 | Comisiones de los vendedores: ver [comisiones](comisiones.md) | comisiones |
 | 7 | Plan de ahorro | ventas |
 | 8 | Unidades en producción, por interfaz con la fábrica | cartera |
 

@@ -400,7 +400,10 @@ Lo que varía entre concesionarias se configura. El diseño y los pasos, en
       el vehículo; la prenda sale de la venta con su acreedor y su monto. Se puede exigir la
       patente para entregar
 - ✅ Agenda de preparación y entrega, con autorización de entrega, desde el 27/11/2026
-- ⬜ **Liquidación de comisiones a vendedores**
+- ✅ **Liquidación de comisiones a vendedores**, desde el 27/11/2026: reglas fijas, sobre el
+      precio o sobre el margen, por vendedor y por condición; se devengan al confirmar, facturar
+      o entregar; liquidación con ajustes, cierre, pago y reverso de lo anulado. Módulo aparte.
+      Ver [comisiones](../tecnicos/comisiones.md)
 - ✅ Rentabilidad por operación, para quien ve los costos
 - ⬜ **Plan de ahorro**: suscripciones, agrupamientos, adjudicaciones, transferencias,
       renuncias, rescisiones, scoring, cuenta corriente por contrato, cobranza de la primera
