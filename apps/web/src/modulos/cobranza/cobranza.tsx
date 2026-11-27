@@ -1,4 +1,6 @@
+import { notificar } from '../../componentes/avisos.ts'
 import type { api } from '../../sesion/cliente.ts'
+import { mensajeGeneral } from '../../sesion/consultas.ts'
 
 export type Credito = Awaited<ReturnType<typeof api.cobranza.ficha>>
 export type CreditoResumen = Awaited<ReturnType<typeof api.cobranza.listar>>['datos'][number]
@@ -10,6 +12,20 @@ export const MEDIO_COBRO = {
   tarjeta: 'Tarjeta',
   otro: 'Otro',
 } as const
+
+/** Abre un PDF en otra pestaña. La pestaña se abre antes de pedirlo: si no, el navegador la bloquea. */
+export async function abrirPdf(pedir: () => Promise<unknown>) {
+  const ventana = window.open('', '_blank')
+  try {
+    const url = URL.createObjectURL((await pedir()) as Blob)
+    if (ventana) ventana.location.href = url
+    else window.location.href = url
+    setTimeout(() => URL.revokeObjectURL(url), 60_000)
+  } catch (error) {
+    ventana?.close()
+    notificar.error(`No se pudo abrir el PDF. ${mensajeGeneral(error)}`)
+  }
+}
 
 export const nombreRecibo = (numero: number) => `Recibo ${String(numero).padStart(6, '0')}`
 

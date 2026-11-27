@@ -1,3 +1,4 @@
+export * from './cobranza.ts'
 export * from './comun.ts'
 export * from './credenciales.ts'
 export * from './factura.ts'

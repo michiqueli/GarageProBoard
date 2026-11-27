@@ -10,6 +10,8 @@ const cobranza = {
   cobrar: vi.fn(),
   anularCobro: vi.fn(),
   avisar: vi.fn(),
+  reciboPdf: vi.fn(),
+  pagares: vi.fn(),
 }
 const renovar = vi.fn()
 
@@ -193,5 +195,24 @@ describe('el aviso de mora', () => {
     await montarApp(`/cobranza/${ID}`)
     await screen.findByRole('region', { name: 'Cuenta' })
     expect(screen.queryByRole('button', { name: /Avisarle por mail/ })).toBeNull()
+  })
+})
+
+describe('los papeles', () => {
+  it('imprime el recibo y los pagarés', async () => {
+    const abrir = vi.spyOn(window, 'open').mockReturnValue(null)
+    URL.createObjectURL = vi.fn(() => 'blob:x')
+    cobranza.reciboPdf.mockResolvedValue(new Blob(['%PDF-']))
+    cobranza.pagares.mockResolvedValue(new Blob(['%PDF-']))
+    cobranza.ficha.mockResolvedValue({ ...FICHA, recibos: [recibo(1, '1000.00')] })
+    await montarApp(`/cobranza/${ID}`)
+
+    const r = await screen.findByRole('listitem', { name: 'Recibo 000001' })
+    await userEvent.click(within(r).getByRole('button', { name: /Imprimir/ }))
+    await waitFor(() => expect(cobranza.reciboPdf).toHaveBeenCalledWith({ id: 'r1' }))
+
+    await userEvent.click(screen.getByRole('button', { name: /Pagarés/ }))
+    await waitFor(() => expect(cobranza.pagares).toHaveBeenCalledWith({ id: ID }))
+    abrir.mockRestore()
   })
 })

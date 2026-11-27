@@ -17,6 +17,7 @@ import {
   ventaCuota,
   ventaPlan,
 } from '@gpb/db/schema'
+import { generarPagaresPdf, generarReciboPdf } from '@gpb/pdf'
 import { Controller, Inject, Injectable, Req } from '@nestjs/common'
 import { implement } from '@orpc/nest'
 import type { FastifyRequest } from 'fastify'
@@ -41,6 +42,15 @@ class ErrorCobranza extends Error {
   ) {
     super(codigo)
   }
+}
+
+const DOCUMENTOS: Record<number, string> = { 80: 'CUIT', 86: 'CUIL', 96: 'DNI' }
+const MEDIOS: Record<string, string> = {
+  efectivo: 'Efectivo',
+  transferencia: 'Transferencia',
+  cheque: 'Cheque',
+  tarjeta: 'Tarjeta',
+  otro: 'Otro medio',
 }
 
 const nombreDe = (v: { marca: string | null; modelo: string | null; anio: number | null }) =>
@@ -233,6 +243,150 @@ export class ServicioCobranza {
       }),
     )
     return { enviadoA: para }
+  }
+
+  /** El recibo impreso. El saldo es el que quedó al cobrarlo, no el de hoy. */
+  async reciboPdf(id: string) {
+    return this.datos.transaccion(async (tx) => {
+      const [c] = await tx.select().from(cobro).where(eq(cobro.id, id))
+      if (!c) throw new ErrorCobranza('NO_ENCONTRADO')
+      const papel = await this.papel(tx, c.ventaId)
+      const cuotas = await tx.select().from(ventaCuota).where(eq(ventaCuota.ventaId, c.ventaId))
+      const imputaciones = await tx
+        .select()
+        .from(cobroImputacion)
+        .where(eq(cobroImputacion.cobroId, id))
+      const anteriores = await tx
+        .select()
+        .from(cobro)
+        .where(and(eq(cobro.ventaId, c.ventaId), eq(cobro.estado, 'vigente')))
+      const hasta = [...anteriores.filter((x) => x.numero < c.numero), c].sort(
+        (a, b) => a.numero - b.numero,
+      )
+      const [plan] = await tx.select().from(ventaPlan).where(eq(ventaPlan.ventaId, c.ventaId))
+      const estado = estadoDelCredito(
+        cuotas.map((q) => ({
+          id: q.id,
+          numero: q.numero,
+          vencimiento: q.vencimiento,
+          importe: q.importe,
+        })),
+        hasta.map((x) => ({ id: x.id, fecha: x.fecha, importe: x.importe })),
+        { punitorioDiario: plan?.punitorioDiario ?? null, diasGracia: plan?.diasGracia ?? 0 },
+        c.fecha,
+      )
+      const bytes = await generarReciboPdf({
+        emisor: papel.emisor,
+        numero: c.numero,
+        fecha: c.fecha,
+        cliente: papel.cliente,
+        importe: c.importe,
+        moneda: c.moneda as MonedaUnidad,
+        medio: MEDIOS[c.medio] ?? c.medio,
+        detalle: c.detalle,
+        credito: papel.credito,
+        imputaciones: imputaciones
+          .map((i) => {
+            const q = cuotas.find((x) => x.id === i.cuotaId)
+            return {
+              cuota: q?.numero ?? 0,
+              vencimiento: q?.vencimiento ?? c.fecha,
+              aCuota: i.cuota,
+              punitorio: i.punitorio,
+            }
+          })
+          .sort((a, b) => a.cuota - b.cuota),
+        saldo: estado.saldo,
+        anulado: c.estado === 'anulado' ? (c.anulacionMotivo ?? 'Anulado') : null,
+      })
+      return { bytes, nombre: `Recibo-${String(c.numero).padStart(6, '0')}.pdf` }
+    })
+  }
+
+  /** Un pagaré por cuota, si el plan se documentó así. */
+  async pagaresPdf(ventaId: string) {
+    return this.datos.transaccion(async (tx) => {
+      const [plan] = await tx.select().from(ventaPlan).where(eq(ventaPlan.ventaId, ventaId))
+      const cuotas = await tx
+        .select()
+        .from(ventaCuota)
+        .where(eq(ventaCuota.ventaId, ventaId))
+        .orderBy(asc(ventaCuota.numero))
+      if (!plan || !cuotas.length) throw new ErrorCobranza('NO_ENCONTRADO')
+      if (plan.documento !== 'pagare') throw new ErrorCobranza('SIN_PAGARES')
+      const papel = await this.papel(tx, ventaId)
+      const total = cuotas.length
+      const bytes = await generarPagaresPdf({
+        beneficiario: papel.emisor.razonSocial,
+        cuitBeneficiario: papel.emisor.cuit,
+        lugarDePago: papel.lugarDePago,
+        lugar: papel.lugar,
+        fecha: papel.fechaVenta,
+        moneda: papel.moneda,
+        firmante: { ...papel.cliente, domicilio: papel.domicilioCliente },
+        pagares: cuotas.map((q) => ({
+          numero: `${String(papel.numero).padStart(6, '0')}-${q.numero}/${total}`,
+          vencimiento: q.vencimiento,
+          importe: q.importe,
+        })),
+      })
+      return { bytes, nombre: `Pagares-venta-${String(papel.numero).padStart(6, '0')}.pdf` }
+    })
+  }
+
+  /** Lo que los papeles dicen de quién emite y de quién firma. */
+  private async papel(tx: Db, ventaId: string) {
+    const [f] = await tx
+      .select({
+        v: venta,
+        razonSocial: empresa.razonSocial,
+        nombreFantasia: empresa.nombreFantasia,
+        cuit: empresa.cuit,
+        domicilioFiscal: empresa.domicilioFiscal,
+        sucursal: sucursal.nombre,
+        domicilioSucursal: sucursal.domicilio,
+        localidadSucursal: sucursal.localidad,
+        cliente: entidadComercial.razonSocial,
+        tipoDocumento: entidadComercial.tipoDocumento,
+        numeroDocumento: entidadComercial.numeroDocumento,
+        domicilioCliente: entidadComercial.domicilio,
+        localidadCliente: entidadComercial.localidad,
+        anio: vehiculo.anio,
+        marca: marca.nombre,
+        modelo: modelo.nombre,
+      })
+      .from(venta)
+      .innerJoin(sucursal, eq(sucursal.id, venta.sucursalId))
+      .innerJoin(empresa, eq(empresa.id, sucursal.empresaId))
+      .innerJoin(entidadComercial, eq(entidadComercial.id, venta.clienteId))
+      .innerJoin(unidad, eq(unidad.id, venta.unidadId))
+      .innerJoin(vehiculo, eq(vehiculo.id, unidad.vehiculoId))
+      .leftJoin(modelo, eq(modelo.id, vehiculo.modeloId))
+      .leftJoin(marca, eq(marca.id, modelo.marcaId))
+      .where(eq(venta.id, ventaId))
+    if (!f) throw new ErrorCobranza('NO_ENCONTRADO')
+    const tipo = DOCUMENTOS[f.tipoDocumento] ?? 'Doc.'
+    const domicilioSucursal = [f.domicilioSucursal, f.localidadSucursal].filter(Boolean).join(', ')
+    return {
+      numero: f.v.numero,
+      moneda: f.v.moneda as MonedaUnidad,
+      fechaVenta: (f.v.confirmadaEn ?? new Date()).toISOString().slice(0, 10),
+      emisor: {
+        razonSocial: f.razonSocial,
+        nombreFantasia: f.nombreFantasia,
+        cuit: f.cuit,
+        domicilio: domicilioSucursal || f.domicilioFiscal,
+        sucursal: f.sucursal,
+      },
+      cliente: {
+        nombre: f.cliente,
+        documento: f.tipoDocumento === 99 ? null : `${tipo} ${f.numeroDocumento}`,
+      },
+      domicilioCliente: [f.domicilioCliente, f.localidadCliente].filter(Boolean).join(', ') || null,
+      credito: `la venta ${String(f.v.numero).padStart(6, '0')} · ${nombreDe(f)}`,
+      lugar: f.localidadSucursal ?? f.sucursal,
+      lugarDePago: domicilioSucursal || f.domicilioFiscal || f.sucursal,
+    }
   }
 
   anularCobro(id: string, motivo: string, ip?: string) {
@@ -444,6 +598,26 @@ export class ControladorCobranza {
     return implement(c.avisar).handler(({ input, errors }) =>
       this.servicio.avisar(input.id, input.email, pedido.ip).catch((e) => traducir(e, errors)),
     )
+  }
+
+  @Operacion(c.reciboPdf)
+  reciboPdf() {
+    return implement(c.reciboPdf).handler(async ({ input, errors }) => {
+      const { bytes, nombre } = await this.servicio
+        .reciboPdf(input.id)
+        .catch((e) => traducir(e, errors))
+      return new File([bytes], nombre, { type: 'application/pdf' })
+    })
+  }
+
+  @Operacion(c.pagares)
+  pagares() {
+    return implement(c.pagares).handler(async ({ input, errors }) => {
+      const { bytes, nombre } = await this.servicio
+        .pagaresPdf(input.id)
+        .catch((e) => traducir(e, errors))
+      return new File([bytes], nombre, { type: 'application/pdf' })
+    })
   }
 
   @Operacion(c.anularCobro)

@@ -435,3 +435,35 @@ describe('el aviso de mora', () => {
     expect(enviados[0]?.texto).toContain('más $ 2.000,00 de punitorio')
   })
 })
+
+describe('los papeles', () => {
+  it('el recibo sale en PDF, y los pagarés uno por cuota si el plan se documentó así', async () => {
+    const v = await ventaEnBorrador()
+    await guardar(v.id, { ...PLAN, sistema: 'sin_interes', tasaAnual: null, cuotas: 3 })
+    await pedir('POST', `/ventas/${v.id}/confirmar`, {})
+    const f = (
+      await pedir('POST', `/cobranza/creditos/${v.id}/cobros`, {
+        importe: '1000',
+        medio: 'transferencia',
+      })
+    ).json()
+
+    const recibo = await pedir('GET', `/cobranza/cobros/${f.recibos[0].id}/pdf`)
+    expect(recibo.statusCode, recibo.body).toBe(200)
+    expect(recibo.headers['content-type']).toContain('application/pdf')
+    expect(recibo.rawPayload.subarray(0, 5).toString()).toBe('%PDF-')
+
+    const pagares = await pedir('GET', `/cobranza/creditos/${v.id}/pagares`)
+    expect(pagares.statusCode, pagares.body).toBe(200)
+    expect(pagares.rawPayload.subarray(0, 5).toString()).toBe('%PDF-')
+  })
+
+  it('sin pagarés en el plan, no los imprime', async () => {
+    const v = await ventaEnBorrador()
+    await guardar(v.id, { ...PLAN, documento: 'ninguno' })
+    await pedir('POST', `/ventas/${v.id}/confirmar`, {})
+    const r = await pedir('GET', `/cobranza/creditos/${v.id}/pagares`)
+    expect(r.statusCode).toBe(409)
+    expect(r.json()).toMatchObject({ code: 'SIN_PAGARES' })
+  })
+})

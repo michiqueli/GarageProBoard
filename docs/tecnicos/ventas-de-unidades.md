@@ -21,7 +21,7 @@ Son dos módulos, ya separados en [el mapa](modulos-del-sistema.md): **cartera**
 | ✅ 1 | Stock de unidades: 0km, usados, consignación, traslados y reservas | cartera |
 | ✅ 2 | Compra de la unidad, y gastos y bonificaciones pegados a ella | cartera |
 | ✅ 3 | La operación de venta, con financiación de terceros, y su rentabilidad | ventas |
-| 3 b | Financiación propia: anticipo, plan de cuotas, cobranza y mora | ventas |
+| ✅ 3 b | Financiación propia: anticipo, plan de cuotas, cobranza y mora | financiacion |
 | 4 | Preparación y entrega, con autorización | ventas |
 | 5 | Gestoría, patentamiento y prenda | ventas |
 | 6 | Comisiones de los vendedores | ventas |
@@ -125,7 +125,7 @@ En Ventas → Configuración.
 El rol Vendedor ve, empieza y completa ventas; anular, autorizar y configurar quedan para el gerente
 o quien cada concesionaria elija en Roles.
 
-## Paso 3 b: la financiación propia (por hacer)
+## Paso 3 b: la financiación propia
 
 Hoy «Financiación» es un pago: un banco o la financiera de la marca le paga a la concesionaria.
 Muchas financian ellas mismas: el cliente entrega un anticipo y el resto lo paga en cuotas. Eso es
@@ -197,7 +197,10 @@ En Ventas → Configuración, con el módulo prendido.
    motivo, del último para atrás: anular uno del medio cambiaría lo ya impreso en los siguientes.
 5. ✅ La cuenta corriente de cada crédito, cuota por cuota; sus créditos en la ficha del
    cliente; y el aviso de lo vencido por mail, que queda en la auditoría de la venta.
-6. Los papeles: pagarés impresos y prenda.
+6. ✅ Los papeles: el recibo impreso (original y duplicado, y el anulado marcado) y los pagarés,
+   uno por cuota y tres por hoja, con el importe en letras y lo que pide el Decreto-Ley 5.965/63.
+   La prenda queda anotada en el plan; su formulario es el oficial del Registro, y va con la
+   gestoría (paso 5 del hito).
 
 Permiso aparte para cobrar, `Cobro`: ver, crear y anular. El cajero cobra; anular un recibo
 queda para el administrativo y el gerente.

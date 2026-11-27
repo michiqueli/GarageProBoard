@@ -169,6 +169,37 @@ export const contratoCobranza = {
     })
     .output(z.object({ enviadoA: z.string() })),
 
+  reciboPdf: conPermiso('financiacion', 'ver', 'Cobro')
+    .route({
+      method: 'GET',
+      path: '/cobranza/cobros/{id}/pdf',
+      tags: [TAG],
+      operationId: 'pdfRecibo',
+      summary: 'El recibo impreso: original y duplicado en una hoja',
+      description: 'Un recibo anulado también se imprime, marcado como anulado.',
+    })
+    .input(conId)
+    .errors({ NO_ENCONTRADO: { status: 404, message: 'Ese recibo no existe' } })
+    .output(z.file()),
+
+  pagares: conPermiso('financiacion', 'ver', 'Cobro')
+    .route({
+      method: 'GET',
+      path: '/cobranza/creditos/{id}/pagares',
+      tags: [TAG],
+      operationId: 'pagaresCredito',
+      summary: 'Los pagarés del crédito, uno por cuota, para que firme el cliente',
+    })
+    .input(conId)
+    .errors({
+      ...NO_ENCONTRADO,
+      SIN_PAGARES: {
+        status: 409,
+        message: 'Este crédito no se documentó con pagarés: lo dice su plan',
+      },
+    })
+    .output(z.file()),
+
   anularCobro: conPermiso('financiacion', 'anular', 'Cobro')
     .route({
       method: 'POST',

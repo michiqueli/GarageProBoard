@@ -6,7 +6,7 @@ import { type ReactNode, useState } from 'react'
 import { confirmar, preguntar } from '../../componentes/avisos.ts'
 import { Boton, clasesBoton } from '../../componentes/Boton.tsx'
 import { Campo } from '../../componentes/Campo.tsx'
-import { IconoAnular, IconoMail, IconoVolver } from '../../componentes/iconos.tsx'
+import { IconoAnular, IconoImprimir, IconoMail, IconoVolver } from '../../componentes/iconos.tsx'
 import { Selector } from '../../componentes/Selector.tsx'
 import { Shell } from '../../componentes/Shell.tsx'
 import { ES_ESCRITORIO, useMedia } from '../../ganchos/useMedia.ts'
@@ -19,6 +19,7 @@ import { fechaCorta, importeUnidad } from '../stock/stock.tsx'
 import { FRECUENCIA_CUOTAS, SISTEMA_CUOTAS } from '../ventas/BloquePlan.tsx'
 import { nombreVenta, opcionesDe } from '../ventas/ventas.ts'
 import {
+  abrirPdf,
   type Credito,
   EstadoCuota,
   MEDIO_COBRO,
@@ -159,7 +160,23 @@ function Ficha({ credito: c }: { credito: Credito }) {
   return (
     <div className="grid gap-3 lg:grid-cols-[1fr_20rem]">
       <div className="grid content-start gap-3">
-        <Bloque titulo="El crédito" accion={<SituacionCredito situacion={c.situacion} />}>
+        <Bloque
+          titulo="El crédito"
+          accion={
+            <span className="flex items-center gap-2">
+              {c.documento === 'pagare' && (
+                <Boton
+                  tamano="chico"
+                  icono={<IconoImprimir />}
+                  onClick={() => void abrirPdf(() => api.cobranza.pagares({ id: c.ventaId }))}
+                >
+                  Pagarés
+                </Boton>
+              )}
+              <SituacionCredito situacion={c.situacion} />
+            </span>
+          }
+        >
           <div className="grid gap-1 px-3 py-2.5 text-dato">
             <p>
               <Link
@@ -213,6 +230,14 @@ function Ficha({ credito: c }: { credito: Credito }) {
                   >
                     {importeUnidad(r.importe, r.moneda)}
                   </span>
+                  <Boton
+                    tamano="chico"
+                    variante="sutil"
+                    icono={<IconoImprimir />}
+                    onClick={() => void abrirPdf(() => api.cobranza.reciboPdf({ id: r.id }))}
+                  >
+                    Imprimir
+                  </Boton>
                   {puedeAnular && r.id === ultimo?.id && (
                     <Boton
                       tamano="chico"
