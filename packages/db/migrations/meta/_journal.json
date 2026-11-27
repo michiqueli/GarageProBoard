@@ -365,6 +365,13 @@
       "when": 1795806266490,
       "tag": "0051_gestoria",
       "breakpoints": true
+    },
+    {
+      "idx": 52,
+      "version": "7",
+      "when": 1795807255970,
+      "tag": "0052_comisiones",
+      "breakpoints": true
     }
   ]
 }

@@ -66,6 +66,7 @@ export const SUJETOS = [
   'Venta',
   'Cobro',
   'Tramite',
+  'Comision',
   'all',
 ] as const
 
@@ -111,6 +112,7 @@ const SUSTANTIVOS: Record<Sujeto, string> = {
   Venta: 'las ventas de unidades',
   Cobro: 'la cobranza de las cuotas',
   Tramite: 'los trámites de gestoría',
+  Comision: 'las comisiones de los vendedores',
   all: 'todo el sistema',
 }
 
@@ -334,6 +336,7 @@ export const ROLES_PREDEFINIDOS: RolPredefinido[] = [
       { action: 'anular', subject: 'Comprobante' },
       { action: ['ver', 'crear', 'anular'], subject: 'Cobro' },
       { action: ['ver', 'crear', 'editar'], subject: 'Tramite' },
+      { action: ['ver', 'crear', 'editar'], subject: 'Comision' },
       { action: 'ver', subject: ['Orden', 'Vehiculo', 'Empresa'] },
       { action: ['ver', 'editar'], subject: 'Visita' },
     ],

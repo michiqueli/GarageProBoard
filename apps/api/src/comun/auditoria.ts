@@ -50,6 +50,8 @@ export type TablaAuditada =
   | 'gestor'
   | 'formulario'
   | 'gestor_movimiento'
+  | 'comisiones_config'
+  | 'liquidacion'
   | 'titularidad'
   | 'dispositivo'
 

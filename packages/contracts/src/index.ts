@@ -7,6 +7,7 @@ import { contratoCartera } from './cartera.ts'
 import { contratoCertificados } from './certificados.ts'
 import { contratoClientes } from './clientes.ts'
 import { contratoCobranza } from './cobranza.ts'
+import { contratoComisiones } from './comisiones.ts'
 import { contratoComprobantes } from './comprobantes.ts'
 import { contratoConfiguracion } from './configuracion.ts'
 import { contratoContacto } from './contacto.ts'
@@ -42,6 +43,7 @@ export * from './cartera.ts'
 export * from './certificados.ts'
 export * from './clientes.ts'
 export * from './cobranza.ts'
+export * from './comisiones.ts'
 export * from './comprobantes.ts'
 export * from './comunes.ts'
 export * from './configuracion.ts'
@@ -98,6 +100,7 @@ export const contrato = {
   ventas: contratoVentas,
   cobranza: contratoCobranza,
   gestoria: contratoGestoria,
+  comisiones: contratoComisiones,
   recepcion: contratoRecepcion,
   turnos: contratoTurnos,
   totem: contratoTotem,

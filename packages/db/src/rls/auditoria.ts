@@ -94,6 +94,11 @@ export const TABLAS_AUDITADAS: readonly TablaAuditada[] = [
   },
   { tabla: 'gestor_movimiento' },
   {
+    tabla: 'comisiones_config',
+    nota: 'Cuándo se gana la comisión: cambiarlo cambia lo que entra en cada liquidación.',
+  },
+  { tabla: 'liquidacion' },
+  {
     tabla: 'unidad_concepto',
     nota: 'Lo que costó cada unidad: es de donde sale el margen, y lo que se mira si no cierra.',
   },
@@ -228,6 +233,10 @@ export const TABLAS_SIN_AUDITAR: Readonly<
   venta_plan: 'Igual que los pagos: va con la venta, que se audita; confirmada, ya no cambia.',
   venta_cuota: 'Se generan una vez, al confirmar la venta, que se audita, y no se tocan.',
   cobro_secuencia: 'Es un contador: lo numerado se audita en el recibo.',
+  comision_regla:
+    'Se reemplazan enteras desde la configuración, que se audita; cada liquidación guarda cómo salió cada comisión.',
+  liquidacion_secuencia: 'Es un contador: lo numerado se audita en la liquidación.',
+  liquidacion_renglon: 'Va con su liquidación, que se audita; cerrada, no se toca.',
   tramite_secuencia: 'Es un contador: lo numerado se audita en el trámite.',
   tramite_gasto: 'Se reemplazan enteros con el trámite, que sí se audita.',
   cobro_imputacion: 'Se escribe una vez con su recibo, que se audita, y no se toca.',

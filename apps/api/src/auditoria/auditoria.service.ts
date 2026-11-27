@@ -753,6 +753,8 @@ const NOMBRE_TABLA: Record<string, string> = {
   gestor: 'un gestor',
   formulario: 'un formulario del Registro',
   gestor_movimiento: 'la cuenta de un gestor',
+  comisiones_config: 'cómo comisiona',
+  liquidacion: 'una liquidación de comisiones',
   marca: 'la marca',
   modelo: 'el modelo',
   vehiculo: 'el vehículo',
