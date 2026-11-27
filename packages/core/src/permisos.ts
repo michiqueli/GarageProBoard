@@ -64,6 +64,7 @@ export const SUJETOS = [
   'Unidad',
   'CostoUnidad',
   'Venta',
+  'Cobro',
   'all',
 ] as const
 
@@ -107,6 +108,7 @@ const SUSTANTIVOS: Record<Sujeto, string> = {
   Unidad: 'el stock de unidades',
   CostoUnidad: 'lo que costó cada unidad',
   Venta: 'las ventas de unidades',
+  Cobro: 'la cobranza de las cuotas',
   all: 'todo el sistema',
 }
 
@@ -301,6 +303,7 @@ export const ROLES_PREDEFINIDOS: RolPredefinido[] = [
     descripcion: 'Factura y cobra.',
     habilidades: [
       { action: ['ver', 'crear', 'facturar'], subject: 'Comprobante' },
+      { action: ['ver', 'crear'], subject: 'Cobro' },
       { action: 'ver', subject: ['Orden', 'Cliente', 'Vehiculo'] },
       { action: ['ver', 'crear', 'editar'], subject: 'Cliente' },
       { action: ['ver', 'editar'], subject: 'Visita' },
@@ -327,6 +330,7 @@ export const ROLES_PREDEFINIDOS: RolPredefinido[] = [
     habilidades: [
       { action: ['ver', 'crear', 'editar'], subject: ['Comprobante', 'Cliente', 'Proveedor'] },
       { action: 'anular', subject: 'Comprobante' },
+      { action: ['ver', 'crear', 'anular'], subject: 'Cobro' },
       { action: 'ver', subject: ['Orden', 'Vehiculo', 'Empresa'] },
       { action: ['ver', 'editar'], subject: 'Visita' },
     ],

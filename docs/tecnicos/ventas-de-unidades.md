@@ -138,8 +138,62 @@ un crédito, no un renglón:
 - **Los papeles**: pagarés o prenda a favor de la concesionaria.
 
 Configurable y opcional: tasa por omisión, cuotas máximas, punitorios sí o no, prenda exigida o
-no. La que no financia, no lo ve. El plan de ahorro es otra cosa (paso 7): lo cobra la
-administradora, y una adjudicación termina en una venta de estas.
+no. El plan de ahorro es otra cosa (paso 7): lo cobra la administradora, y una adjudicación
+termina en una venta de estas.
+
+**Es un módulo aparte**, `financiacion`, que depende de ventas y se prende desde el back-office.
+La que no financia no lo tiene y no ve nada de esto.
+
+### El cálculo
+
+En `packages/core/src/financiacion.ts`, puro y con sus tests.
+
+| Sistema | Cómo sale la cuota |
+| --- | --- |
+| Francés | Cuota fija; el interés va sobre el saldo, así que al principio se paga más interés |
+| Directo | El interés se calcula una vez sobre todo el capital y se reparte igual: «el 3 % mensual directo» |
+| Cuota fija | Se pacta el importe de la cuota; el interés es lo que pasa del capital |
+| Sin interés | El capital en partes iguales |
+
+- La tasa es **nominal anual**; la del período es la anual dividida por 12, 24 o 52. Se muestra
+  también la **efectiva anual**, que es la que permite comparar sistemas.
+- **Vencimientos** mensuales, quincenales o semanales. Las mensuales conservan el día del primero
+  y en un mes más corto caen el último día.
+- Los centavos que no se dividen van **a la última cuota**: la suma de los capitales es exacta.
+- **El estado del crédito no se guarda, se calcula**: se repasan los cobros en orden y cada uno
+  se imputa a la cuota más vieja, primero su punitorio y después la cuota. Lo pagado de más va a
+  las que siguen. No se cobra más de lo que se debe.
+- **El punitorio** es un porcentaje diario sobre lo que falta de la cuota. Los días de gracia lo
+  postergan, no lo perdonan: pasados, corre desde el vencimiento. Lo que se pactó para la mora
+  queda en el crédito; cambiar la configuración no toca los créditos que ya existen.
+
+### Las opciones
+
+En Ventas → Configuración, con el módulo prendido.
+
+| Opción | Por omisión |
+| --- | --- |
+| Sistema | Francés |
+| Tasa nominal anual | Sin tasa: se escribe en cada plan |
+| Cuotas máximas | 36 |
+| Frecuencia | Mensual |
+| Anticipo mínimo | Sin mínimo |
+| Punitorio diario | No cobra |
+| Días de gracia | 0 |
+| Documento que se firma | Ninguno; o pagarés, o prenda |
+
+### Los pasos
+
+1. ✅ El cálculo: sistemas, vencimientos, tasa efectiva, punitorios e imputación.
+2. La venta con plan: el resto en cuotas en el borrador; confirmar genera el crédito.
+3. El plan en la pantalla de la venta, y sus opciones.
+4. La cobranza en Caja: recibo numerado, imputación y punitorios. El recibo se anula con motivo,
+   del último para atrás.
+5. La cuenta corriente del cliente, el listado de atrasados y el aviso por mail.
+6. Los papeles: pagarés impresos y prenda.
+
+Permiso aparte para cobrar, `Cobro`: ver, crear y anular. El cajero cobra; anular un recibo
+queda para el administrativo y el gerente.
 
 ## Lo que todavía no está
 
