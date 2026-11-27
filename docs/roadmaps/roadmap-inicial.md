@@ -392,9 +392,13 @@ Lo que varía entre concesionarias se configura. El diseño y los pasos, en
 - ✅ **Financiación propia**, desde el 27/11/2026: anticipo y el resto en cuotas que financia
       la concesionaria —francés, directo, cuota fija o sin interés—, cuenta corriente, cobranza
       con recibo, punitorios, aviso de mora por mail y pagarés impresos. Es un módulo aparte,
-      que se prende desde el back-office. Falta la prenda, que va con la gestoría
-- ⬜ **Gestoría**: formularios asignados, trámites y su cuenta corriente
-- ⬜ Patentamiento y prenda
+      que se prende desde el back-office. La prenda, con la gestoría
+- ✅ **Gestoría**, desde el 27/11/2026: trámites ante el Registro con sus estados y sus gastos,
+      gestores de la casa o de afuera con su cuenta corriente, y formularios numerados por rango.
+      Módulo aparte. Ver [gestoría](../tecnicos/gestoria.md)
+- ✅ Patentamiento y prenda, desde el 27/11/2026: el dominio que asigna el Registro queda en
+      el vehículo; la prenda sale de la venta con su acreedor y su monto. Se puede exigir la
+      patente para entregar
 - ✅ Agenda de preparación y entrega, con autorización de entrega, desde el 27/11/2026
 - ⬜ **Liquidación de comisiones a vendedores**
 - ✅ Rentabilidad por operación, para quien ve los costos

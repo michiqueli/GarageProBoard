@@ -26,6 +26,7 @@ import {
   planDeVenta,
   planNuevo,
 } from './BloquePlan.tsx'
+import { BloqueTramites } from './BloqueTramites.tsx'
 import { EstadoVenta } from './PantallaVentas.tsx'
 import { MEDIO_PAGO, nombreVenta, opcionesDe, TIPO_CONCEPTO, type Venta } from './ventas.ts'
 
@@ -149,6 +150,7 @@ function Formulario({ venta: v }: { venta: Venta }) {
   useCambiosSinGuardar(cambios)
   const puedeFinanciar = usePuedeUsar(contrato.ventas.configFinanciacion)
   const puedeVerCobranza = usePuedeUsar(contrato.cobranza.ficha)
+  const puedeVerTramites = usePuedeUsar(contrato.gestoria.listar)
   const configFin = useQuery({
     queryKey: ['ventas', tenantId, 'config-financiacion'],
     queryFn: () => api.ventas.configFinanciacion(),
@@ -751,6 +753,7 @@ function Formulario({ venta: v }: { venta: Venta }) {
           )
         )}
         {v.estado === 'confirmada' && <BloqueEntrega venta={v} onCambio={poner} />}
+        {v.estado === 'confirmada' && puedeVerTramites && <BloqueTramites venta={v} />}
       </div>
 
       <aside className="grid content-start gap-3">

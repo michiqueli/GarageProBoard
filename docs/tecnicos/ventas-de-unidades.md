@@ -23,7 +23,7 @@ Son dos módulos, ya separados en [el mapa](modulos-del-sistema.md): **cartera**
 | ✅ 3 | La operación de venta, con financiación de terceros, y su rentabilidad | ventas |
 | ✅ 3 b | Financiación propia: anticipo, plan de cuotas, cobranza y mora | financiacion |
 | ✅ 4 | Factura, preparación y entrega, con autorización | ventas |
-| 5 | Gestoría, patentamiento y prenda | ventas |
+| ✅ 5 | Gestoría, patentamiento y prenda: ver [gestoría](gestoria.md) | gestoria |
 | 6 | Comisiones de los vendedores | ventas |
 | 7 | Plan de ahorro | ventas |
 | 8 | Unidades en producción, por interfaz con la fábrica | cartera |
@@ -199,8 +199,8 @@ En Ventas → Configuración, con el módulo prendido.
    cliente; y el aviso de lo vencido por mail, que queda en la auditoría de la venta.
 6. ✅ Los papeles: el recibo impreso (original y duplicado, y el anulado marcado) y los pagarés,
    uno por cuota y tres por hoja, con el importe en letras y lo que pide el Decreto-Ley 5.965/63.
-   La prenda queda anotada en el plan; su formulario es el oficial del Registro, y va con la
-   gestoría (paso 5 del hito).
+   La prenda se inscribe con la [gestoría](gestoria.md): el trámite sale de la venta con la
+   concesionaria como acreedora y el capital financiado.
 
 Permiso aparte para cobrar, `Cobro`: ver, crear y anular. El cajero cobra; anular un recibo
 queda para el administrativo y el gerente.

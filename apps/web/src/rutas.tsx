@@ -497,6 +497,51 @@ const rutaCredito = createRoute({
   ),
 })
 
+const rutaGestoria = createRoute({
+  getParentRoute: () => conSesion,
+  path: 'gestoria',
+  component: lazyRouteComponent(
+    () => import('./modulos/gestoria/PantallaGestoria.tsx'),
+    'PantallaGestoria',
+  ),
+})
+
+const rutaNuevoTramite = createRoute({
+  getParentRoute: () => conSesion,
+  path: 'gestoria/nuevo',
+  component: lazyRouteComponent(
+    () => import('./modulos/gestoria/PantallaNuevoTramite.tsx'),
+    'PantallaNuevoTramite',
+  ),
+})
+
+const rutaFormularios = createRoute({
+  getParentRoute: () => conSesion,
+  path: 'gestoria/formularios',
+  component: lazyRouteComponent(
+    () => import('./modulos/gestoria/PantallaFormularios.tsx'),
+    'PantallaFormularios',
+  ),
+})
+
+const rutaGestores = createRoute({
+  getParentRoute: () => conSesion,
+  path: 'gestoria/gestores',
+  component: lazyRouteComponent(
+    () => import('./modulos/gestoria/PantallaGestores.tsx'),
+    'PantallaGestores',
+  ),
+})
+
+const rutaTramite = createRoute({
+  getParentRoute: () => conSesion,
+  path: 'gestoria/$id',
+  component: lazyRouteComponent(
+    () => import('./modulos/gestoria/PantallaTramite.tsx'),
+    'PantallaTramite',
+  ),
+})
+
 const rutaEstaciones = createRoute({
   getParentRoute: () => conSesion,
   path: 'estaciones',
@@ -703,6 +748,11 @@ const arbol = raiz.addChildren([
     rutaVentas,
     rutaCobranza,
     rutaCredito,
+    rutaGestoria,
+    rutaNuevoTramite,
+    rutaFormularios,
+    rutaGestores,
+    rutaTramite,
     rutaNuevaVenta,
     rutaConfigVentas,
     rutaVenta,

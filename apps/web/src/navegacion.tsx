@@ -195,6 +195,18 @@ export const PRINCIPALES: Seccion[] = [
     ),
   },
   {
+    id: 'gestoria',
+    etiqueta: 'Gestoría',
+    to: '/gestoria',
+    requiere: accesoDeRuta(contrato.gestoria.listar),
+    icono: (
+      <svg viewBox="0 0 16 16" {...trazo} aria-hidden="true">
+        <path d="M4 1.5h5.5L12.5 4.5v10h-8.5z" />
+        <path d="M9.5 1.5v3h3M6 8h4.5M6 10.5h4.5M6 13h2.5" />
+      </svg>
+    ),
+  },
+  {
     id: 'clientes',
     etiqueta: 'Clientes',
     to: '/clientes',
