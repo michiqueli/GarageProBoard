@@ -91,6 +91,14 @@ const configurar = (parcial: object) =>
   pedir('PUT', '/ventas/configuracion', {
     descuentoMaximo: null,
     exigeSaldoCero: false,
+    gastosEnFactura: true,
+    alicuota0km: 5,
+    alicuotaUsado: 5,
+    alicuotaGastos: 5,
+    entregaExigeFactura: true,
+    entregaExigeSaldo: true,
+    entregaExigePreparacion: true,
+    tareasPreparacion: [],
     ...parcial,
   })
 

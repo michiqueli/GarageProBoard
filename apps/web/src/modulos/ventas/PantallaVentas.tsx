@@ -5,6 +5,7 @@ import { useState } from 'react'
 import { Boton, clasesBoton } from '../../componentes/Boton.tsx'
 import { clicEnFila, FILA_CLICABLE } from '../../componentes/filas.ts'
 import { IconoAgregar, IconoEditar } from '../../componentes/iconos.tsx'
+import { Selector } from '../../componentes/Selector.tsx'
 import { Shell } from '../../componentes/Shell.tsx'
 import { ES_ESCRITORIO, useMedia } from '../../ganchos/useMedia.ts'
 import { usarSesion } from '../../sesion/almacen.ts'
@@ -15,8 +16,32 @@ import { useFilasConTeclado } from '../../teclado/index.ts'
 import { fechaCorta, importeUnidad } from '../stock/stock.tsx'
 import { ESTADO_VENTA, nombreVenta, type VentaResumen } from './ventas.ts'
 
-/** Forma además de color: el borrador pide algo, la confirmada está en curso, la anulada cerró. */
-export function EstadoVenta({ estado }: { estado: VentaResumen['estado'] }) {
+/**
+ * Forma además de color: el borrador y la que falta facturar piden algo (llenas), la que espera
+ * la entrega está en curso (contorneada), y la entregada o la anulada cerraron.
+ */
+export function EstadoVenta({
+  estado,
+  etapa = null,
+}: {
+  estado: VentaResumen['estado']
+  etapa?: VentaResumen['etapa'] | undefined
+}) {
+  if (estado === 'confirmada' && etapa === 'por_facturar') {
+    return (
+      <span className="rounded-full bg-atencion-suave px-2 text-etiqueta font-semibold text-atencion">
+        Por facturar
+      </span>
+    )
+  }
+  if (estado === 'confirmada' && etapa === 'por_entregar') {
+    return (
+      <span className="rounded-full border border-ok px-2 text-etiqueta text-ok">Por entregar</span>
+    )
+  }
+  if (estado === 'confirmada' && etapa === 'entregada') {
+    return <span className="text-etiqueta text-texto-tenue">Entregada</span>
+  }
   if (estado === 'borrador') {
     return (
       <span className="rounded-full bg-atencion-suave px-2 text-etiqueta font-semibold text-atencion">
@@ -32,6 +57,16 @@ export function EstadoVenta({ estado }: { estado: VentaResumen['estado'] }) {
   return <span className="text-etiqueta text-texto-tenue">{ESTADO_VENTA.anulada}</span>
 }
 
+const CUALES = [
+  { valor: 'vivas' as const, texto: 'En curso' },
+  { valor: 'borrador' as const, texto: 'Borradores' },
+  { valor: 'por_facturar' as const, texto: 'Por facturar' },
+  { valor: 'por_entregar' as const, texto: 'Para entregar' },
+  { valor: 'entregada' as const, texto: 'Entregadas' },
+  { valor: 'todas' as const, texto: 'Todas, con las anuladas' },
+]
+type Cuales = (typeof CUALES)[number]['valor']
+
 /** Las ventas de unidades. Se empiezan desde la unidad, en el stock, o desde acá. */
 export function PantallaVentas() {
   const tenantId = usarSesion((e) => e.datos?.tenant.id)
@@ -40,16 +75,16 @@ export function PantallaVentas() {
   const puedeVer = usePuedeUsar(contrato.ventas.listar)
   const puedeCrear = usePuedeUsar(contrato.ventas.crear)
   const puedeConfigurar = usePuedeUsar(contrato.ventas.guardarConfig)
-  const [todas, setTodas] = useState(false)
+  const [cuales, setCuales] = useState<Cuales>('vivas')
   const [buscar, setBuscar] = useState('')
 
   const consulta = useQuery({
-    queryKey: ['ventas', tenantId, todas, buscar.trim()],
+    queryKey: ['ventas', tenantId, cuales, buscar.trim()],
     queryFn: () =>
       api.ventas.listar({
         pagina: 1,
         porPagina: 200,
-        estado: todas ? 'todas' : 'vivas',
+        estado: cuales,
         ...(buscar.trim() ? { buscar: buscar.trim() } : {}),
       }),
     enabled: puedeVer,
@@ -85,10 +120,14 @@ export function PantallaVentas() {
     >
       <section className="overflow-hidden rounded-base border border-borde bg-superficie">
         <header className="flex flex-wrap items-center gap-3 border-b border-borde px-3 py-2">
-          <label className="inline-flex items-center gap-2 text-etiqueta text-texto-suave">
-            <input type="checkbox" checked={todas} onChange={(e) => setTodas(e.target.checked)} />
-            Incluir las anuladas
-          </label>
+          <div className="w-48">
+            <Selector
+              etiqueta="Cuáles"
+              valor={cuales}
+              opciones={CUALES}
+              onChange={(c) => c && setCuales(c)}
+            />
+          </div>
           <input
             type="search"
             aria-label="Buscar ventas"
@@ -158,7 +197,9 @@ export function PantallaVentas() {
                     </Link>
                   </td>
                   <td className="h-fila border-b border-borde-suave px-3 font-mono text-etiqueta">
-                    {fechaCorta(v.fecha)}
+                    {cuales === 'por_entregar' && v.entregaProgramada
+                      ? `Entrega ${new Date(v.entregaProgramada).toLocaleString('es-AR', { dateStyle: 'short', timeStyle: 'short' })}`
+                      : fechaCorta(v.fecha)}
                   </td>
                   <td className="h-fila border-b border-borde-suave px-3">
                     {v.unidad.nombre}
@@ -171,7 +212,7 @@ export function PantallaVentas() {
                     {v.vendedor ?? '—'}
                   </td>
                   <td className="h-fila border-b border-borde-suave px-3">
-                    <EstadoVenta estado={v.estado} />
+                    <EstadoVenta estado={v.estado} etapa={v.etapa} />
                   </td>
                   <td className="tabular h-fila border-b border-borde-suave px-3 text-right font-mono">
                     {importeUnidad(v.total, v.moneda)}
@@ -205,7 +246,7 @@ export function PantallaVentas() {
                     {nombreVenta(v.numero)}
                   </Link>
                   <span className="ml-auto">
-                    <EstadoVenta estado={v.estado} />
+                    <EstadoVenta estado={v.estado} etapa={v.etapa} />
                   </span>
                 </div>
                 <span className="text-etiqueta text-texto-suave">

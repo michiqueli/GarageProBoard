@@ -27,6 +27,7 @@ import {
   sucursal,
   tipoComprobante,
   usuario,
+  venta,
 } from '@gpb/db/schema'
 import { generarFacturaPdf } from '@gpb/pdf'
 import { Inject, Injectable } from '@nestjs/common'
@@ -43,6 +44,7 @@ import { aImpresion } from './impresion.ts'
 
 type Codigo =
   | 'NO_ENCONTRADO'
+  | 'VENTA_NO_FACTURABLE'
   | 'SIN_REGLA'
   | 'CUIT_INEXISTENTE'
   | 'CUIT_INACTIVO'
@@ -117,6 +119,7 @@ export interface PedidoEmision {
   renglones: RenglonPedido[]
   ordenId?: string | null | undefined
   pedidoRepuestosId?: string | null | undefined
+  ventaId?: string | null | undefined
 }
 
 export function hoyEnArgentina(ahora = new Date()): string {
@@ -340,6 +343,30 @@ export class ServicioComprobantes {
           .where(eq(pedidoRepuestos.id, pedido.pedidoRepuestosId))
         if (p?.estado !== 'en_caja') throw new ErrorComprobantes('PEDIDO_NO_FACTURABLE')
       }
+      if (pedido.ventaId) {
+        // Confirmada y sin otra factura que valga: anulada con nota de crédito, vuelve a caja.
+        const [v] = await tx
+          .select({
+            estado: venta.estado,
+            facturada: sql<boolean>`exists (
+              select 1 from comprobante f
+              where f.venta_id = ${venta.id}
+                and f.estado in ('emitiendo', 'autorizado', 'incierto')
+                and f.comprobante_asociado_id is null
+                and not exists (
+                  select 1 from comprobante nc
+                  where nc.comprobante_asociado_id = f.id
+                    and nc.estado in ('emitiendo', 'autorizado', 'incierto')
+                )
+            )`,
+          })
+          .from(venta)
+          .where(eq(venta.id, pedido.ventaId))
+          .for('update')
+        if (v?.estado !== 'confirmada' || v.facturada) {
+          throw new ErrorComprobantes('VENTA_NO_FACTURABLE')
+        }
+      }
       return {
         emisor,
         pv,
@@ -371,6 +398,7 @@ export class ServicioComprobantes {
         devolverOrdenId: null,
         pedidoId: pedido.pedidoRepuestosId ?? null,
         devolverPedidoId: null,
+        ventaId: pedido.ventaId ?? null,
         nombreComprobante: receptor.nombreComprobante,
       },
       ip,
@@ -476,6 +504,7 @@ export class ServicioComprobantes {
         devolverOrdenId: f.ordenId,
         pedidoId: null,
         devolverPedidoId: f.pedidoRepuestosId,
+        ventaId: null,
         nombreComprobante: previo.nombre,
       },
       ip,
@@ -517,6 +546,8 @@ export class ServicioComprobantes {
       /** El pedido de mostrador que se factura, y el que vuelve a caja con la nota de crédito. */
       pedidoId: string | null
       devolverPedidoId: string | null
+      /** La venta que se factura. Con la nota de crédito vuelve a caja sola: eso se calcula. */
+      ventaId: string | null
       nombreComprobante: string
     },
     ip?: string,
@@ -608,6 +639,7 @@ export class ServicioComprobantes {
             comprobanteAsociadoId: c.asociado?.id ?? null,
             ordenId: c.ordenId,
             pedidoRepuestosId: c.pedidoId,
+            ventaId: c.ventaId,
             importeNeto: solicitud.importeNeto,
             importeIva: solicitud.importeIva,
             importeExento: solicitud.importeExento,

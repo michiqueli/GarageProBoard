@@ -18,11 +18,16 @@ const comprobantes = {
 }
 const renovar = vi.fn()
 const ordenes = { listar: vi.fn(), ficha: vi.fn() }
+const ventas = { listar: vi.fn(), paraFacturar: vi.fn() }
 
 vi.mock('../src/sesion/cliente.ts', () => ({
   api: {
     auth: { iniciar: vi.fn(), cerrar: vi.fn().mockResolvedValue({}), cambiarSucursal: vi.fn() },
     clientes: { listar: vi.fn().mockResolvedValue({ datos: [], total: 0 }) },
+    ventas: {
+      listar: (x: unknown) => ventas.listar(x),
+      paraFacturar: (x: unknown) => ventas.paraFacturar(x),
+    },
     ordenes: {
       listar: (x: unknown) => ordenes.listar(x),
       ficha: (x: unknown) => ordenes.ficha(x),
@@ -71,9 +76,15 @@ function entraComo(sesion: typeof SESION) {
 }
 
 beforeEach(() => {
-  for (const f of [...Object.values(comprobantes), ...Object.values(ordenes), renovar])
+  for (const f of [
+    ...Object.values(comprobantes),
+    ...Object.values(ordenes),
+    ...Object.values(ventas),
+    renovar,
+  ])
     f.mockReset()
   ordenes.listar.mockResolvedValue({ datos: [], total: 0 })
+  ventas.listar.mockResolvedValue({ datos: [], total: 0 })
   usarSesion.getState().limpiar()
   comprobantes.opciones.mockResolvedValue({ puntosVenta: [PV] })
   comprobantes.receptor.mockResolvedValue(RECEPTOR_CF)
@@ -378,5 +389,73 @@ describe('mandar por mail', () => {
         name: 'Listo: Mandada por mail a pagos@transportes.test',
       }),
     ).toBeDefined()
+  })
+})
+
+describe('la venta de una unidad', () => {
+  const VENTA = {
+    id: '44444444-4444-4444-8444-444444444444',
+    numero: 7,
+    estado: 'confirmada',
+    unidad: { id: 'u1', nombre: 'Fiat Cronos 2026', dominio: null, chasis: '9BD358A1NTY000001' },
+    cliente: { id: 'c1', nombre: 'Sosa, Pedro' },
+    vendedor: 'Ana Paz',
+    sucursal: 'Casa Central',
+    fecha: '2026-11-27',
+    moneda: 'USD',
+    total: '20000.00',
+    saldo: '0.00',
+    etapa: 'por_facturar',
+    entregaProgramada: null,
+  }
+
+  it('en dólares pide la cotización, carga la factura en pesos y la ata a la venta', async () => {
+    ventas.listar.mockResolvedValue({ datos: [VENTA], total: 1 })
+    ventas.paraFacturar.mockResolvedValue({
+      cliente: { id: 'c1', razonSocial: 'Sosa, Pedro' },
+      condicionVenta: 'Cuenta corriente',
+      renglones: [
+        {
+          descripcion: 'Fiat Cronos 2026 · 0 km · chasis 9BD358A1NTY000001',
+          precioUnitario: '24000000.00',
+          codigoAlicuota: 5,
+        },
+      ],
+    })
+    comprobantes.emitir.mockResolvedValue({
+      id: '33333333-3333-4333-8333-333333333333',
+      nombre: 'Factura B',
+      puntoVenta: 5,
+      numero: 43,
+      cae: '70000000000043',
+    })
+    entraComo(SESION)
+    await montarApp('/caja')
+
+    const lista = await screen.findByRole('region', { name: 'Ventas de unidades para facturar' })
+    await userEvent.click(within(lista).getByText('Venta 000007'))
+    const cotizacion = await screen.findByRole('alertdialog')
+    await userEvent.type(within(cotizacion).getByLabelText('Cotización'), '1.200')
+    await userEvent.click(within(cotizacion).getByRole('button', { name: 'Cargar la venta' }))
+
+    await waitFor(() =>
+      expect(ventas.paraFacturar).toHaveBeenCalledWith({
+        id: VENTA.id,
+        cotizacion: '1200',
+      }),
+    )
+    expect(await screen.findByRole('heading', { name: 'Facturar la venta 000007' })).toBeDefined()
+
+    await userEvent.keyboard('{F4}')
+    await confirmarDialogo('Emitir')
+    await waitFor(() =>
+      expect(comprobantes.emitir).toHaveBeenCalledWith(
+        expect.objectContaining({
+          ventaId: VENTA.id,
+          condicionVenta: 'Cuenta corriente',
+          receptor: { clienteId: 'c1' },
+        }),
+      ),
+    )
   })
 })

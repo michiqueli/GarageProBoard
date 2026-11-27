@@ -22,6 +22,7 @@ import { orden } from './orden.ts'
 import { empresa, puntoVenta, sucursal } from './organizacion.ts'
 import { pedidoRepuestos } from './repuestos.ts'
 import { tenant } from './tenant.ts'
+import { venta } from './ventas.ts'
 
 /** Importes de un comprobante: dos decimales, como los informa AFIP. */
 const importe = (nombre: string) => numeric(nombre, { precision: 18, scale: 2 })
@@ -86,6 +87,11 @@ export const comprobante = pgTable(
     ordenId: uuid().references((): AnyPgColumn => orden.id),
     /** El pedido de repuestos de mostrador que se factura. */
     pedidoRepuestosId: uuid().references((): AnyPgColumn => pedidoRepuestos.id),
+    /**
+     * La venta de una unidad que se factura. Si la factura se anula con nota de crédito, la venta
+     * vuelve a quedar por facturar: eso se calcula, no se marca.
+     */
+    ventaId: uuid().references((): AnyPgColumn => venta.id),
 
     importeNeto: importe('importe_neto').notNull(),
     importeIva: importe('importe_iva').notNull(),
@@ -112,6 +118,7 @@ export const comprobante = pgTable(
   (t) => [
     index('comprobante_empresa_fecha_idx').on(t.empresaId, t.fecha),
     index('comprobante_cliente_idx').on(t.clienteId),
+    index('comprobante_venta_idx').on(t.ventaId),
     uniqueIndex('comprobante_numero_uq')
       .on(t.puntoVentaId, t.tipoComprobante, t.numero)
       .where(sql`estado in ('emitiendo', 'autorizado', 'incierto')`),

@@ -17,6 +17,7 @@ import { mensajeGeneral } from '../../sesion/consultas.ts'
 import { usePuedeUsar } from '../../sesion/permisos.ts'
 import { useAtajo, useCambiosSinGuardar, useVolver } from '../../teclado/index.ts'
 import { fechaCorta, importeUnidad, nombreUnidad } from '../stock/stock.tsx'
+import { BloqueEntrega } from './BloqueEntrega.tsx'
 import {
   BloquePlan,
   hoyAca,
@@ -749,6 +750,7 @@ function Formulario({ venta: v }: { venta: Venta }) {
             </div>
           )
         )}
+        {v.estado === 'confirmada' && <BloqueEntrega venta={v} onCambio={poner} />}
       </div>
 
       <aside className="grid content-start gap-3">

@@ -351,6 +351,13 @@
       "when": 1795801625393,
       "tag": "0049_financiacion_propia",
       "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1795804343259,
+      "tag": "0050_facturar_y_entregar_la_venta",
+      "breakpoints": true
     }
   ]
 }

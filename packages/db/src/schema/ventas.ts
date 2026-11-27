@@ -5,6 +5,7 @@ import {
   check,
   date,
   index,
+  jsonb,
   numeric,
   pgTable,
   primaryKey,
@@ -30,6 +31,20 @@ export const ventasConfig = pgTable(
     tenantId: tenantId().references(() => tenant.id),
     descuentoMaximo: numeric({ precision: 5, scale: 2 }),
     exigeSaldoCero: boolean().notNull(),
+    /** Si los gastos que paga el cliente van en la factura, o se cobran por cuenta y orden. */
+    gastosEnFactura: boolean().notNull().default(true),
+    /** Códigos de alícuota de AFIP: 5 es 21 %, 4 es 10,5 %. */
+    alicuota0km: smallint().notNull().default(5),
+    alicuotaUsado: smallint().notNull().default(5),
+    alicuotaGastos: smallint().notNull().default(5),
+    entregaExigeFactura: boolean().notNull().default(true),
+    entregaExigeSaldo: boolean().notNull().default(true),
+    entregaExigePreparacion: boolean().notNull().default(true),
+    /** Lo que se hace antes de entregar, en orden. Se copia a cada venta al confirmarla. */
+    tareasPreparacion: jsonb()
+      .$type<string[]>()
+      .notNull()
+      .default(sql`'["Lavado y preparación", "Control de pre-entrega", "Papeles listos"]'::jsonb`),
     actualizadoEn: actualizadoEn(),
     actualizadoPor: uuid().references(() => usuario.id),
   },
@@ -83,6 +98,16 @@ export const venta = pgTable(
     anulacionMotivo: text(),
     anuladaEn: timestamp({ withTimezone: true }),
     anuladaPor: uuid().references(() => usuario.id),
+    /** Cuándo se le entrega al cliente: la agenda de entregas. */
+    entregaProgramada: timestamp({ withTimezone: true }),
+    entregadaEn: timestamp({ withTimezone: true }),
+    entregadaPor: uuid().references(() => usuario.id),
+    /** Quién la retiró: el comprador, o alguien en su nombre. */
+    entregaRecibio: text(),
+    entregaObservaciones: text(),
+    /** Si se entregó sin algo de lo que la concesionaria exige: por qué, y quién lo autorizó. */
+    entregaAutorizacion: text(),
+    entregaAutorizadaPor: uuid().references(() => usuario.id),
     creadoEn: creadoEn(),
     actualizadoEn: actualizadoEn(),
   },
@@ -95,6 +120,23 @@ export const venta = pgTable(
     check('venta_moneda_valida', sql`${t.moneda} in ('ARS', 'USD')`),
     check('venta_precio_no_negativo', sql`${t.precio} >= 0`),
   ],
+)
+
+/** Lo que se hace antes de entregar la unidad, tarea por tarea. Nace al confirmar la venta. */
+export const ventaPreparacion = pgTable(
+  'venta_preparacion',
+  {
+    id: pk(),
+    tenantId: tenantId().references(() => tenant.id),
+    ventaId: uuid()
+      .notNull()
+      .references(() => venta.id),
+    orden: smallint().notNull(),
+    tarea: text().notNull(),
+    hechaEn: timestamp({ withTimezone: true }),
+    hechaPor: uuid().references(() => usuario.id),
+  },
+  (t) => [unique('venta_preparacion_orden_uq').on(t.ventaId, t.orden)],
 )
 
 /** Gastos del cliente, descuentos y costos de la venta. Se reemplazan enteros con el borrador. */

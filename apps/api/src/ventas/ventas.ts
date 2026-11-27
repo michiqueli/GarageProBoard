@@ -1,5 +1,6 @@
 import { contrato, type ventaFicha, type ventaResumen } from '@gpb/contracts'
 import {
+  aMoneda,
   CONFIG_FINANCIACION_POR_OMISION,
   CONFIG_VENTAS_POR_OMISION,
   type ConfigFinanciacion,
@@ -27,6 +28,7 @@ import {
   eq,
   ilike,
   inArray,
+  isNotNull,
   isNull,
   modulosVigentes,
   ne,
@@ -36,11 +38,13 @@ import {
 import {
   cliente,
   cobro,
+  comprobante,
   entidadComercial,
   financiacionConfig,
   marca,
   modelo,
   sucursal,
+  tipoComprobante,
   unidad,
   unidadConcepto,
   unidadMovimiento,
@@ -52,11 +56,13 @@ import {
   ventaCuota,
   ventaPago,
   ventaPlan,
+  ventaPreparacion,
   ventaSecuencia,
   ventasConfig,
 } from '@gpb/db/schema'
 import { Controller, Inject, Injectable, Req } from '@nestjs/common'
 import { implement } from '@orpc/nest'
+import { Decimal } from 'decimal.js'
 import type { FastifyRequest } from 'fastify'
 import type { z } from 'zod'
 import { hoyEnArgentina } from '../comprobantes/comprobantes.service.ts'
@@ -66,6 +72,25 @@ import { DatosDelTenant } from '../comun/datos.ts'
 import { Operacion } from '../comun/operacion.ts'
 
 type Estado = 'borrador' | 'confirmada' | 'anulada'
+type Etapa = 'por_facturar' | 'por_entregar' | 'entregada'
+
+/**
+ * Si la venta tiene una factura que vale: emitida o en camino, y no anulada por una nota de
+ * crédito. Se calcula en vez de marcarse: anular la factura devuelve la venta a la caja sola.
+ */
+const facturaVigente = sql`exists (
+  select 1 from comprobante f
+  where f.venta_id = ${venta.id}
+    and f.estado in ('emitiendo', 'autorizado', 'incierto')
+    and f.comprobante_asociado_id is null
+    and not exists (
+      select 1 from comprobante nc
+      where nc.comprobante_asociado_id = f.id
+        and nc.estado in ('emitiendo', 'autorizado', 'incierto')
+    )
+)`
+
+const ESTADOS_VIVOS = ['emitiendo', 'autorizado', 'incierto']
 type FichaVenta = z.infer<typeof ventaFicha>
 type ResumenVenta = z.infer<typeof ventaResumen>
 
@@ -151,6 +176,14 @@ export class ServicioVentas {
       const valores = {
         descuentoMaximo: c.descuentoMaximo === null ? null : String(c.descuentoMaximo),
         exigeSaldoCero: c.exigeSaldoCero,
+        gastosEnFactura: c.gastosEnFactura,
+        alicuota0km: c.alicuota0km,
+        alicuotaUsado: c.alicuotaUsado,
+        alicuotaGastos: c.alicuotaGastos,
+        entregaExigeFactura: c.entregaExigeFactura,
+        entregaExigeSaldo: c.entregaExigeSaldo,
+        entregaExigePreparacion: c.entregaExigePreparacion,
+        tareasPreparacion: c.tareasPreparacion,
         actualizadoEn: new Date(),
         actualizadoPor: sesion.usuarioId,
       }
@@ -207,7 +240,7 @@ export class ServicioVentas {
   listar(filtro: {
     pagina: number
     porPagina: number
-    estado: Estado | 'vivas' | 'todas'
+    estado: Estado | Etapa | 'vivas' | 'todas'
     buscar?: string | undefined
   }) {
     return this.datos.transaccion(async (tx) => {
@@ -218,7 +251,13 @@ export class ServicioVentas {
           ? undefined
           : filtro.estado === 'vivas'
             ? ne(venta.estado, 'anulada')
-            : eq(venta.estado, filtro.estado),
+            : filtro.estado === 'por_facturar'
+              ? and(eq(venta.estado, 'confirmada'), sql`not ${facturaVigente}`)
+              : filtro.estado === 'por_entregar'
+                ? and(eq(venta.estado, 'confirmada'), isNull(venta.entregadaEn))
+                : filtro.estado === 'entregada'
+                  ? and(eq(venta.estado, 'confirmada'), isNotNull(venta.entregadaEn))
+                  : eq(venta.estado, filtro.estado),
         texto
           ? or(
               sql`${venta.numero}::text = ${texto.replace(/^0+/, '')}`,
@@ -238,7 +277,12 @@ export class ServicioVentas {
           .where(donde)
       const [total] = await tx.select({ n: count() }).from(base().as('filtradas'))
       const filas = await base()
-        .orderBy(desc(venta.numero))
+        // Para entregar, la agenda: lo programado primero, por fecha.
+        .orderBy(
+          ...(filtro.estado === 'por_entregar'
+            ? [sql`${venta.entregaProgramada} asc nulls last`, asc(venta.numero)]
+            : [desc(venta.numero)]),
+        )
         .limit(filtro.porPagina)
         .offset((filtro.pagina - 1) * filtro.porPagina)
       const datos = []
@@ -553,6 +597,16 @@ export class ServicioVentas {
         'venta',
         `Vendida a ${comprador?.nombre}, venta ${v.numero}`,
       )
+      if (config.tareasPreparacion.length) {
+        await tx.insert(ventaPreparacion).values(
+          config.tareasPreparacion.map((tarea, n) => ({
+            tenantId: sesion.tenantId,
+            ventaId: id,
+            orden: n + 1,
+            tarea,
+          })),
+        )
+      }
       await this.auditar(tx, sesion, id, 'modificacion', `Confirmó la venta ${v.numero}`, ip)
     })
   }
@@ -568,6 +622,8 @@ export class ServicioVentas {
         .where(and(eq(cobro.ventaId, id), eq(cobro.estado, 'vigente')))
         .limit(1)
       if (cobrado) throw new ErrorVentas('CON_COBROS')
+      if (v.entregadaEn) throw new ErrorVentas('ENTREGADA')
+      if (await this.facturada(tx, id)) throw new ErrorVentas('FACTURADA')
       const ahora = new Date()
       if (v.estado === 'confirmada') {
         await tx
@@ -593,6 +649,217 @@ export class ServicioVentas {
         })
         .where(eq(venta.id, id))
       await this.auditar(tx, sesion, id, 'baja', `Anuló la venta ${v.numero}: ${motivo}`, ip)
+      return this.armar(tx, id)
+    })
+  }
+
+  /**
+   * Lo que lleva la factura: la unidad, al precio con el descuento ya aplicado —un renglón con
+   * bonificación en porcentaje no da el centavo—, y los gastos del cliente si se facturan.
+   */
+  paraFacturar(id: string, cotizacion?: string) {
+    return this.datos.transaccion(async (tx) => {
+      const [f] = await tx
+        .select({
+          v: venta,
+          condicion: unidad.condicion,
+          chasis: vehiculo.chasis,
+          motor: vehiculo.motor,
+          dominio: vehiculo.dominio,
+          color: vehiculo.color,
+          anio: vehiculo.anio,
+          marca: marca.nombre,
+          modelo: modelo.nombre,
+          cliente: entidadComercial.razonSocial,
+        })
+        .from(venta)
+        .innerJoin(unidad, eq(unidad.id, venta.unidadId))
+        .innerJoin(vehiculo, eq(vehiculo.id, unidad.vehiculoId))
+        .innerJoin(entidadComercial, eq(entidadComercial.id, venta.clienteId))
+        .leftJoin(modelo, eq(modelo.id, vehiculo.modeloId))
+        .leftJoin(marca, eq(marca.id, modelo.marcaId))
+        .where(eq(venta.id, id))
+      if (!f) throw new ErrorVentas('NO_ENCONTRADA')
+      if (f.v.estado !== 'confirmada' || (await this.facturada(tx, id))) {
+        throw new ErrorVentas('NO_FACTURABLE')
+      }
+      const enDolares = f.v.moneda === 'USD'
+      if (enDolares && !cotizacion) throw new ErrorVentas('FALTA_COTIZACION')
+      // La factura sale en pesos: lo que esté en dólares, a la cotización del día.
+      const enPesos = (importe: string, moneda: MonedaUnidad, propia: string | null) => {
+        const v = aMoneda(
+          { importe, moneda, cotizacion: moneda === 'USD' ? (propia ?? cotizacion ?? null) : null },
+          'ARS',
+        )
+        if (v === null) throw new ErrorVentas('FALTA_COTIZACION')
+        return v
+      }
+      const config = await this.leerConfig(tx)
+      const t = await this.totales(tx, f.v, false)
+      const descuentos = t.conceptos
+        .filter((c) => c.tipo === 'descuento')
+        .reduce(
+          (s, c) => s.plus(enPesos(c.importe, c.moneda as MonedaUnidad, c.cotizacion)),
+          new Decimal(0),
+        )
+      const precio = enPesos(f.v.precio, f.v.moneda as MonedaUnidad, null).minus(descuentos)
+      const usada = f.condicion === 'usado'
+      const descripcion = [
+        nombreDe(f),
+        f.color,
+        usada ? 'usado' : '0 km',
+        `chasis ${f.chasis}`,
+        f.motor ? `motor ${f.motor}` : null,
+        f.dominio ? `dominio ${f.dominio}` : null,
+      ]
+        .filter(Boolean)
+        .join(' · ')
+      const renglones = [
+        {
+          descripcion,
+          precioUnitario: precio.toDecimalPlaces(2).toFixed(2),
+          codigoAlicuota: usada ? config.alicuotaUsado : config.alicuota0km,
+        },
+        ...(config.gastosEnFactura
+          ? t.conceptos
+              .filter((c) => c.tipo === 'gasto_cliente')
+              .map((c) => ({
+                descripcion: c.descripcion,
+                precioUnitario: enPesos(c.importe, c.moneda as MonedaUnidad, c.cotizacion)
+                  .toDecimalPlaces(2)
+                  .toFixed(2),
+                codigoAlicuota: config.alicuotaGastos,
+              }))
+          : []),
+      ]
+      return {
+        cliente: { id: f.v.clienteId, razonSocial: f.cliente },
+        condicionVenta: t.plan ? 'Cuenta corriente' : 'Contado',
+        renglones,
+      }
+    })
+  }
+
+  programarEntrega(id: string, programada: string | null, ip?: string) {
+    return this.porEntregar(id, async (tx, sesion, v) => {
+      await tx
+        .update(venta)
+        .set({
+          entregaProgramada: programada ? new Date(programada) : null,
+          actualizadoEn: new Date(),
+        })
+        .where(eq(venta.id, id))
+      await this.auditar(
+        tx,
+        sesion,
+        id,
+        'modificacion',
+        programada
+          ? `Programó la entrega de la venta ${v.numero}`
+          : `Sacó de la agenda la entrega de la venta ${v.numero}`,
+        ip,
+      )
+    })
+  }
+
+  marcarTarea(id: string, orden: number, hecha: boolean) {
+    return this.porEntregar(id, async (tx, sesion) => {
+      const [t] = await tx
+        .update(ventaPreparacion)
+        .set(
+          hecha
+            ? { hechaEn: new Date(), hechaPor: sesion.usuarioId }
+            : { hechaEn: null, hechaPor: null },
+        )
+        .where(and(eq(ventaPreparacion.ventaId, id), eq(ventaPreparacion.orden, orden)))
+        .returning({ id: ventaPreparacion.id })
+      if (!t) throw new ErrorVentas('NO_ENCONTRADA')
+    })
+  }
+
+  entregar(
+    id: string,
+    d: { recibio: string; observaciones: string | null; autorizacion?: string | null | undefined },
+    ip?: string,
+  ) {
+    return this.porEntregar(id, async (tx, sesion, v) => {
+      const faltan = await this.faltanParaEntregar(tx, v)
+      if (faltan.length && !d.autorizacion) throw new ErrorVentas('FALTAN_REQUISITOS', { faltan })
+      if (faltan.length && !contextoDelPedido().habilidades.can('autorizar', 'Venta')) {
+        throw new ErrorVentas('SIN_AUTORIZACION')
+      }
+      const ahora = new Date()
+      await tx
+        .update(venta)
+        .set({
+          entregadaEn: ahora,
+          entregadaPor: sesion.usuarioId,
+          entregaRecibio: d.recibio,
+          entregaObservaciones: d.observaciones,
+          ...(faltan.length
+            ? {
+                entregaAutorizacion: `Sin ${faltan.join(', ').toLowerCase()}: ${d.autorizacion}`,
+                entregaAutorizadaPor: sesion.usuarioId,
+              }
+            : {}),
+          actualizadoEn: ahora,
+        })
+        .where(eq(venta.id, id))
+      await this.movimiento(
+        tx,
+        sesion,
+        v.unidadId,
+        'venta',
+        `Entregada a ${d.recibio}, venta ${v.numero}`,
+      )
+      await this.auditar(
+        tx,
+        sesion,
+        id,
+        'modificacion',
+        `Entregó la unidad de la venta ${v.numero}`,
+        ip,
+      )
+    })
+  }
+
+  /** Lo que la concesionaria exige para entregar y todavía no está, dicho para quien entrega. */
+  private async faltanParaEntregar(tx: Db, v: typeof venta.$inferSelect): Promise<string[]> {
+    const config = await this.leerConfig(tx)
+    const faltan: string[] = []
+    if (config.entregaExigeFactura && !(await this.facturada(tx, v.id))) faltan.push('La factura')
+    if (config.entregaExigeSaldo) {
+      const t = await this.totales(tx, v, false)
+      if (Number(t.saldo) > 0) faltan.push('Cobrar el saldo')
+    }
+    if (config.entregaExigePreparacion) {
+      const pendientes = await tx
+        .select({ id: ventaPreparacion.id })
+        .from(ventaPreparacion)
+        .where(and(eq(ventaPreparacion.ventaId, v.id), isNull(ventaPreparacion.hechaEn)))
+      if (pendientes.length) faltan.push('Terminar la preparación')
+    }
+    return faltan
+  }
+
+  private async facturada(tx: Db, id: string): Promise<boolean> {
+    const [f] = await tx
+      .select({ si: sql<boolean>`${facturaVigente}` })
+      .from(venta)
+      .where(eq(venta.id, id))
+    return Boolean(f?.si)
+  }
+
+  /** Una venta confirmada que todavía no se entregó. */
+  private porEntregar(
+    id: string,
+    hacer: (tx: Db, sesion: Sesion, v: typeof venta.$inferSelect) => Promise<void>,
+  ) {
+    return this.datos.transaccion(async (tx, sesion) => {
+      const [v] = await tx.select().from(venta).where(eq(venta.id, id)).for('update')
+      if (!v) throw new ErrorVentas('NO_ENCONTRADA')
+      if (v.estado !== 'confirmada' || v.entregadaEn) throw new ErrorVentas('ESTADO_INVALIDO')
+      await hacer(tx, sesion, v)
       return this.armar(tx, id)
     })
   }
@@ -658,8 +925,19 @@ export class ServicioVentas {
       ? {
           descuentoMaximo: c.descuentoMaximo === null ? null : Number(c.descuentoMaximo),
           exigeSaldoCero: c.exigeSaldoCero,
+          gastosEnFactura: c.gastosEnFactura,
+          alicuota0km: c.alicuota0km,
+          alicuotaUsado: c.alicuotaUsado,
+          alicuotaGastos: c.alicuotaGastos,
+          entregaExigeFactura: c.entregaExigeFactura,
+          entregaExigeSaldo: c.entregaExigeSaldo,
+          entregaExigePreparacion: c.entregaExigePreparacion,
+          tareasPreparacion: c.tareasPreparacion,
         }
-      : { ...CONFIG_VENTAS_POR_OMISION }
+      : {
+          ...CONFIG_VENTAS_POR_OMISION,
+          tareasPreparacion: [...CONFIG_VENTAS_POR_OMISION.tareasPreparacion],
+        }
   }
 
   private async movimiento(
@@ -855,6 +1133,15 @@ export class ServicioVentas {
       moneda: v.moneda as MonedaUnidad,
       total: t.total,
       saldo: t.saldo,
+      etapa:
+        v.estado !== 'confirmada'
+          ? null
+          : v.entregadaEn
+            ? 'entregada'
+            : (await this.facturada(tx, v.id))
+              ? 'por_entregar'
+              : 'por_facturar',
+      entregaProgramada: v.entregaProgramada?.toISOString() ?? null,
     }
     if (!completa) return { resumen }
 
@@ -931,7 +1218,73 @@ export class ServicioVentas {
             Number(t.descuentoPorcentaje) > config.descuentoMaximo)),
       autorizacionMotivo: v.autorizacionMotivo,
       anulacionMotivo: v.anulacionMotivo,
+      factura: await this.facturaDe(tx, v.id),
+      entrega: {
+        programada: v.entregaProgramada?.toISOString() ?? null,
+        entregadaEn: v.entregadaEn?.toISOString() ?? null,
+        recibio: v.entregaRecibio,
+        observaciones: v.entregaObservaciones,
+        autorizacion: v.entregaAutorizacion,
+        preparacion: (
+          await tx
+            .select({
+              orden: ventaPreparacion.orden,
+              tarea: ventaPreparacion.tarea,
+              hechaEn: ventaPreparacion.hechaEn,
+              hechaPor: sql<string | null>`${usuario.nombre} || ' ' || ${usuario.apellido}`,
+            })
+            .from(ventaPreparacion)
+            .leftJoin(usuario, eq(usuario.id, ventaPreparacion.hechaPor))
+            .where(eq(ventaPreparacion.ventaId, v.id))
+            .orderBy(asc(ventaPreparacion.orden))
+        ).map((p) => ({ ...p, hechaEn: p.hechaEn?.toISOString() ?? null })),
+        faltan:
+          v.estado === 'confirmada' && !v.entregadaEn ? await this.faltanParaEntregar(tx, v) : [],
+      },
     }
+  }
+
+  /** La factura que vale: la emitida que no se anuló con nota de crédito. */
+  private async facturaDe(tx: Db, ventaId: string): Promise<FichaVenta['factura']> {
+    const emitidas = await tx
+      .select({
+        id: comprobante.id,
+        nombre: tipoComprobante.descripcion,
+        puntoVenta: comprobante.puntoVenta,
+        numero: comprobante.numero,
+        fecha: comprobante.fecha,
+      })
+      .from(comprobante)
+      .innerJoin(tipoComprobante, eq(tipoComprobante.codigo, comprobante.tipoComprobante))
+      .where(
+        and(
+          eq(comprobante.ventaId, ventaId),
+          inArray(comprobante.estado, ESTADOS_VIVOS),
+          isNull(comprobante.comprobanteAsociadoId),
+        ),
+      )
+    if (!emitidas.length) return null
+    const anuladas = await tx
+      .select({ id: comprobante.comprobanteAsociadoId })
+      .from(comprobante)
+      .where(
+        and(
+          inArray(
+            comprobante.comprobanteAsociadoId,
+            emitidas.map((e) => e.id),
+          ),
+          inArray(comprobante.estado, ESTADOS_VIVOS),
+        ),
+      )
+    const vigente = emitidas.find((e) => !anuladas.some((a) => a.id === e.id))
+    return vigente
+      ? {
+          id: vigente.id,
+          nombre: vigente.nombre,
+          numero: `${String(vigente.puntoVenta).padStart(5, '0')}-${String(vigente.numero).padStart(8, '0')}`,
+          fecha: vigente.fecha,
+        }
+      : null
   }
 }
 
@@ -1005,6 +1358,38 @@ export class ControladorVentas {
       this.servicio
         .confirmar(input.id, input.autorizacion, pedido.ip)
         .catch((e) => traducir(e, errors)),
+    )
+  }
+
+  @Operacion(c.paraFacturar)
+  paraFacturar() {
+    return implement(c.paraFacturar).handler(({ input, errors }) =>
+      this.servicio.paraFacturar(input.id, input.cotizacion).catch((e) => traducir(e, errors)),
+    )
+  }
+
+  @Operacion(c.programarEntrega)
+  programarEntrega(@Req() pedido: FastifyRequest) {
+    return implement(c.programarEntrega).handler(({ input, errors }) =>
+      this.servicio
+        .programarEntrega(input.id, input.programada, pedido.ip)
+        .catch((e) => traducir(e, errors)),
+    )
+  }
+
+  @Operacion(c.marcarTarea)
+  marcarTarea() {
+    return implement(c.marcarTarea).handler(({ input, errors }) =>
+      this.servicio
+        .marcarTarea(input.id, input.orden, input.hecha)
+        .catch((e) => traducir(e, errors)),
+    )
+  }
+
+  @Operacion(c.entregar)
+  entregar(@Req() pedido: FastifyRequest) {
+    return implement(c.entregar).handler(({ input, errors }) =>
+      this.servicio.entregar(input.id, input, pedido.ip).catch((e) => traducir(e, errors)),
     )
   }
 

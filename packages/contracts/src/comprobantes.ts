@@ -223,6 +223,8 @@ export const contratoComprobantes = {
           ordenId: z.uuid().nullish(),
           /** El pedido de repuestos de mostrador que se factura: al quedar autorizada, pasa a facturado. */
           pedidoRepuestosId: z.uuid().nullish(),
+          /** La venta de una unidad que se factura. Si se anula con nota de crédito, vuelve a caja. */
+          ventaId: z.uuid().nullish(),
         })
         .refine((d) => d.concepto === 1 || d.servicio, {
           message: 'Facturar servicios pide el período y el vencimiento del pago',
@@ -231,6 +233,10 @@ export const contratoComprobantes = {
     )
     .errors({
       ...ERRORES_RECEPTOR,
+      VENTA_NO_FACTURABLE: {
+        status: 409,
+        message: 'Esa venta no está confirmada o ya tiene su factura',
+      },
       ORDEN_NO_FACTURABLE: {
         status: 409,
         message: 'Esa orden no está terminada o ya se facturó',

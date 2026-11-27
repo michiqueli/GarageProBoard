@@ -32,10 +32,29 @@ const texto = (maximo: number) =>
     .nullish()
     .transform((v) => v || null)
 
+/** Los códigos de alícuota de IVA de AFIP que puede llevar un renglón. */
+const alicuota = z
+  .number()
+  .int()
+  .refine((n) => [3, 4, 5, 6, 8, 9].includes(n), 'Esa alícuota no existe')
+
 export const configVentas = z.object({
   descuentoMaximo: z.number().min(0).max(100).nullable(),
   exigeSaldoCero: z.boolean(),
+  gastosEnFactura: z.boolean(),
+  alicuota0km: alicuota,
+  alicuotaUsado: alicuota,
+  alicuotaGastos: alicuota,
+  entregaExigeFactura: z.boolean(),
+  entregaExigeSaldo: z.boolean(),
+  entregaExigePreparacion: z.boolean(),
+  tareasPreparacion: z
+    .array(z.string().trim().min(1, 'Una tarea sin nombre no sirve').max(80))
+    .max(20),
 })
+
+/** Dónde está la venta confirmada: le falta la factura, la entrega, o ya terminó. */
+export const ETAPAS_VENTA = ['por_facturar', 'por_entregar', 'entregada'] as const
 
 /** Cómo financia la concesionaria. Ver `docs/tecnicos/ventas-de-unidades.md`, paso 3 b. */
 export const configFinanciacion = z.object({
@@ -93,6 +112,9 @@ export const ventaResumen = z.object({
   moneda,
   total: z.string(),
   saldo: z.string(),
+  /** Sólo de las confirmadas. */
+  etapa: z.enum(ETAPAS_VENTA).nullable(),
+  entregaProgramada: z.iso.datetime().nullable(),
 })
 
 const concepto = z.object({
@@ -148,6 +170,27 @@ export const ventaFicha = ventaResumen.extend({
   requiereAutorizacion: z.boolean(),
   autorizacionMotivo: z.string().nullable(),
   anulacionMotivo: z.string().nullable(),
+  /** La factura vigente de la venta: la que no se anuló con nota de crédito. */
+  factura: z
+    .object({ id: z.uuid(), nombre: z.string(), numero: z.string(), fecha: z.iso.date() })
+    .nullable(),
+  entrega: z.object({
+    programada: z.iso.datetime().nullable(),
+    entregadaEn: z.iso.datetime().nullable(),
+    recibio: z.string().nullable(),
+    observaciones: z.string().nullable(),
+    autorizacion: z.string().nullable(),
+    preparacion: z.array(
+      z.object({
+        orden: z.number().int(),
+        tarea: z.string(),
+        hechaEn: z.iso.datetime().nullable(),
+        hechaPor: z.string().nullable(),
+      }),
+    ),
+    /** Lo que falta para entregarla, dicho para quien la entrega. Vacío: se puede. */
+    faltan: z.array(z.string()),
+  }),
 })
 
 /** Un importe fijo, o un porcentaje del precio: con porcentaje, el importe lo calcula la API. */
@@ -268,7 +311,7 @@ export const contratoVentas = {
     })
     .input(
       paginado.extend({
-        estado: z.enum([...ESTADOS_VENTA, 'vivas', 'todas']).default('vivas'),
+        estado: z.enum([...ESTADOS_VENTA, ...ETAPAS_VENTA, 'vivas', 'todas']).default('vivas'),
         buscar: z.string().trim().max(60).optional(),
       }),
     )
@@ -375,6 +418,104 @@ export const contratoVentas = {
     })
     .output(ventaFicha),
 
+  paraFacturar: conPermiso('ventas', 'ver', 'Venta')
+    .route({
+      method: 'GET',
+      path: '/ventas/{id}/para-facturar',
+      tags: [TAG],
+      operationId: 'ventaParaFacturar',
+      summary: 'Lo que lleva la factura de la venta, para cargarlo en la caja',
+      description:
+        'La unidad al precio con el descuento aplicado, y los gastos del cliente si la ' +
+        'concesionaria los factura. Una venta en dólares se factura en pesos: pide la cotización.',
+    })
+    .input(
+      conId.extend({
+        cotizacion: positivo.optional(),
+      }),
+    )
+    .errors({
+      ...NO_ENCONTRADA,
+      NO_FACTURABLE: {
+        status: 409,
+        message: 'Sólo se factura una venta confirmada que todavía no tiene factura',
+      },
+      FALTA_COTIZACION: {
+        status: 422,
+        message: 'La venta es en dólares: escribí la cotización para facturarla en pesos',
+      },
+    })
+    .output(
+      z.object({
+        cliente: z.object({ id: z.uuid(), razonSocial: z.string() }),
+        condicionVenta: z.string(),
+        renglones: z.array(
+          z.object({
+            descripcion: z.string(),
+            precioUnitario: z.string(),
+            codigoAlicuota: z.number().int(),
+          }),
+        ),
+      }),
+    ),
+
+  programarEntrega: conPermiso('ventas', 'editar', 'Venta')
+    .route({
+      method: 'PUT',
+      path: '/ventas/{id}/entrega',
+      tags: [TAG],
+      operationId: 'programarEntrega',
+      summary: 'Cuándo se le entrega la unidad al cliente',
+    })
+    .input(conId.extend({ programada: z.iso.datetime({ offset: true }).nullable() }))
+    .errors({ ...NO_ENCONTRADA, ...ESTADO_INVALIDO })
+    .output(ventaFicha),
+
+  marcarTarea: conPermiso('ventas', 'editar', 'Venta')
+    .route({
+      method: 'PUT',
+      path: '/ventas/{id}/preparacion/{orden}',
+      tags: [TAG],
+      operationId: 'marcarTareaDePreparacion',
+      summary: 'Tildar o destildar una tarea de la preparación',
+    })
+    .input(conId.extend({ orden: z.coerce.number().int().min(1), hecha: z.boolean() }))
+    .errors({ ...NO_ENCONTRADA, ...ESTADO_INVALIDO })
+    .output(ventaFicha),
+
+  entregar: conPermiso('ventas', 'editar', 'Venta')
+    .route({
+      method: 'POST',
+      path: '/ventas/{id}/entregar',
+      tags: [TAG],
+      operationId: 'entregarUnidad',
+      summary: 'Entregarle la unidad al cliente',
+      description:
+        'Lo que la concesionaria exige y falte —la factura, el saldo, la preparación— pide la ' +
+        'acción `autorizar` y un motivo.',
+    })
+    .input(
+      conId.extend({
+        recibio: z.string().trim().min(3, 'Decí quién la retira').max(120),
+        observaciones: texto(1000),
+        autorizacion: motivo.nullish(),
+      }),
+    )
+    .errors({
+      ...NO_ENCONTRADA,
+      ...ESTADO_INVALIDO,
+      FALTAN_REQUISITOS: {
+        status: 409,
+        message: 'Para entregarla falta algo de lo que pide la concesionaria',
+        data: z.object({ faltan: z.array(z.string()) }),
+      },
+      SIN_AUTORIZACION: {
+        status: 403,
+        message: 'Entregar sin todo lo que se pide lo autoriza quien tenga ese permiso',
+      },
+    })
+    .output(ventaFicha),
+
   anular: conPermiso('ventas', 'anular', 'Venta')
     .route({
       method: 'POST',
@@ -388,6 +529,11 @@ export const contratoVentas = {
     .errors({
       ...NO_ENCONTRADA,
       ...ESTADO_INVALIDO,
+      FACTURADA: {
+        status: 409,
+        message: 'Está facturada: anulá la factura con una nota de crédito primero',
+      },
+      ENTREGADA: { status: 409, message: 'La unidad ya se entregó: una entrega no se anula' },
       CON_COBROS: {
         status: 409,
         message: 'Tiene cuotas cobradas: anulá sus recibos primero',

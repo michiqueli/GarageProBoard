@@ -37,6 +37,7 @@ export const TABLAS_CON_TENANT = [
   'venta',
   'venta_concepto',
   'venta_pago',
+  'venta_preparacion',
   'financiacion_config',
   'venta_plan',
   'venta_cuota',

@@ -1,5 +1,12 @@
 import { accesoDeRuta, contrato } from '@gpb/contracts'
-import { cuitValido, formatearCuit, formatearImporte, normalizarCuit, plata } from '@gpb/core'
+import {
+  cuitValido,
+  formatearCuit,
+  formatearImporte,
+  normalizarCuit,
+  numeroDeHoja,
+  plata,
+} from '@gpb/core'
 import { ORPCError } from '@orpc/client'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
@@ -90,6 +97,7 @@ export function PantallaCaja() {
   const puedeFacturar = usePuedeUsar(contrato.comprobantes.emitir)
   const puedeVerOrdenes = usePuedeUsar(contrato.ordenes.listar)
   const puedeVerPedidos = usePuedeUsar(contrato.pedidosRepuestos.listar)
+  const puedeVerVentas = usePuedeUsar(contrato.ventas.paraFacturar)
   const tenantId = usarSesion((e) => e.datos?.tenant.id)
   const sucursalId = usarSesion((e) => e.datos?.sucursalActiva.id)
   const [precarga, setPrecarga] = useState<Precarga | null>(null)
@@ -105,20 +113,68 @@ export function PantallaCaja() {
     queryFn: () => api.pedidosRepuestos.listar({ pagina: 1, porPagina: 50, estado: 'en_caja' }),
     enabled: puedeFacturar && puedeVerPedidos,
   })
+  const ventas = useQuery({
+    queryKey: ['ventas', tenantId, 'por_facturar', ''],
+    queryFn: () => api.ventas.listar({ pagina: 1, porPagina: 50, estado: 'por_facturar' }),
+    enabled: puedeFacturar && puedeVerVentas,
+  })
   const listaOrdenes = ordenes.data?.datos ?? []
   const listaPedidos = pedidos.data?.datos ?? []
+  const listaVentas = ventas.data?.datos ?? []
 
   // Una sola lista para el teclado: primero las órdenes, después los pedidos.
   const pendientes: Pendiente[] = [
     ...listaOrdenes.map((o) => ({ tipo: 'orden' as const, id: o.id, numero: o.numero })),
     ...listaPedidos.map((x) => ({ tipo: 'pedido' as const, id: x.id, numero: x.numero })),
+    ...listaVentas.map((v) => ({
+      tipo: 'venta' as const,
+      id: v.id,
+      numero: v.numero,
+      moneda: v.moneda,
+    })),
   ]
 
   /** Trae lo que se cobra y lo carga en el formulario de facturación. */
   async function elegir(item: Pendiente) {
     setCargando(item.id)
     try {
-      if (item.tipo === 'orden') {
+      if (item.tipo === 'venta') {
+        // Una venta en dólares se factura en pesos: la cotización del día la dice la caja.
+        let cotizacion: string | undefined
+        if (item.moneda === 'USD') {
+          const escrita = await preguntar({
+            titulo: `La venta ${String(item.numero).padStart(6, '0')} es en dólares`,
+            texto: 'Se factura en pesos. Escribí la cotización del día: pesos por dólar.',
+            confirmar: 'Cargar la venta',
+            campo: {
+              etiqueta: 'Cotización',
+              valor: '',
+              validar: (v) =>
+                Number(numeroDeHoja(v) ?? 0) > 0 ? null : 'Es un número, como 1.234,50',
+            },
+          })
+          if (!escrita) return
+          // «1.200» son mil doscientos: con el punto de miles, como se escribe acá.
+          cotizacion = numeroDeHoja(escrita) as string
+        }
+        const f = await api.ventas.paraFacturar({
+          id: item.id,
+          ...(cotizacion ? { cotizacion } : {}),
+        })
+        setPrecarga({
+          tipo: 'venta',
+          id: item.id,
+          numero: item.numero,
+          paga: { id: f.cliente.id, razonSocial: f.cliente.razonSocial },
+          condicionVenta: f.condicionVenta,
+          renglones: f.renglones.map((r) => ({
+            ...renglonVacio(),
+            descripcion: r.descripcion,
+            precioUnitario: r.precioUnitario.replace(/\.?0+$/, ''),
+            codigoAlicuota: r.codigoAlicuota as Renglon['codigoAlicuota'],
+          })),
+        })
+      } else if (item.tipo === 'orden') {
         const o = await api.ordenes.ficha({ id: item.id })
         setPrecarga({
           tipo: 'orden',
@@ -157,7 +213,7 @@ export function PantallaCaja() {
       )
     } catch (error) {
       notificar.error(
-        `No se pudo traer ${item.tipo === 'orden' ? 'la orden' : 'el pedido'}. ${mensajeGeneral(error)}`,
+        `No se pudo traer ${item.tipo === 'orden' ? 'la orden' : item.tipo === 'venta' ? 'la venta' : 'el pedido'}. ${mensajeGeneral(error)}`,
       )
     } finally {
       setCargando(null)
@@ -171,7 +227,7 @@ export function PantallaCaja() {
   const porCargar =
     marcado && marcado.id !== precarga?.id
       ? {
-          texto: `Cargar ${marcado.tipo === 'orden' ? 'la OT' : 'el pedido'} ${String(marcado.numero).padStart(6, '0')}`,
+          texto: `Cargar ${ARTICULO[marcado.tipo]} ${String(marcado.numero).padStart(6, '0')}`,
           cargar: () => void elegir(marcado),
         }
       : null
@@ -227,6 +283,31 @@ export function PantallaCaja() {
           })}
         </ParaFacturar>
       )}
+      {listaVentas.length > 0 && (
+        <ParaFacturar titulo="Ventas de unidades para facturar" cantidad={listaVentas.length}>
+          {listaVentas.map((v, i) => {
+            const n = listaOrdenes.length + listaPedidos.length + i
+            return (
+              <FilaParaFacturar
+                key={v.id}
+                props={propsFila(n)}
+                elegida={precarga?.id === v.id}
+                cargando={cargando === v.id}
+                alElegir={() => void elegir(pendientes[n] as Pendiente)}
+              >
+                <span className="font-mono text-dato">
+                  Venta {String(v.numero).padStart(6, '0')}
+                </span>
+                <span className="text-dato">{v.unidad.nombre}</span>
+                <span className="text-dato">{v.cliente.nombre}</span>
+                <span className="tabular ml-auto font-mono text-dato">
+                  {v.moneda === 'USD' ? 'US$' : '$'} {formatearImporte(v.total)}
+                </span>
+              </FilaParaFacturar>
+            )
+          })}
+        </ParaFacturar>
+      )}
       {puedeFacturar && (
         <Facturar
           key={precarga?.id ?? 'mostrador'}
@@ -240,11 +321,23 @@ export function PantallaCaja() {
   )
 }
 
-/** Una orden o un pedido esperando caja, como lo recorre el teclado. */
+/** Una orden, un pedido o una venta esperando caja, como lo recorre el teclado. */
 interface Pendiente {
-  tipo: 'orden' | 'pedido'
+  tipo: 'orden' | 'pedido' | 'venta'
   id: string
   numero: number
+  moneda?: 'ARS' | 'USD'
+}
+
+const ARTICULO: Record<Pendiente['tipo'], string> = {
+  orden: 'la OT',
+  pedido: 'el pedido',
+  venta: 'la venta',
+}
+const QUE_ES: Record<Pendiente['tipo'], string> = {
+  orden: 'la orden',
+  pedido: 'el pedido',
+  venta: 'la venta',
 }
 
 /**
@@ -252,11 +345,13 @@ interface Pendiente {
  * facturarle y qué cobrar.
  */
 interface Precarga {
-  tipo: 'orden' | 'pedido'
+  tipo: 'orden' | 'pedido' | 'venta'
   id: string
   numero: number
   paga: ClienteElegido | null
   renglones: Renglon[]
+  /** La venta financiada se factura en cuenta corriente. */
+  condicionVenta?: string
 }
 
 /**
@@ -348,7 +443,9 @@ function Facturar({
   const [dniCf, setDniCf] = useState('')
   const [concepto, setConcepto] = useState<1 | 2 | 3>(1)
   const [servicio, setServicio] = useState({ desde: '', hasta: '', vencimientoPago: '' })
-  const [condicionVenta, setCondicionVenta] = useState<string>('Contado')
+  const [condicionVenta, setCondicionVenta] = useState<string>(
+    precarga?.condicionVenta ?? 'Contado',
+  )
   const [renglones, setRenglones] = useState<Renglon[]>(
     precarga?.renglones.length ? precarga.renglones : [renglonVacio()],
   )
@@ -414,6 +511,7 @@ function Facturar({
         condicionVenta,
         ordenId: precarga?.tipo === 'orden' ? precarga.id : null,
         pedidoRepuestosId: precarga?.tipo === 'pedido' ? precarga.id : null,
+        ventaId: precarga?.tipo === 'venta' ? precarga.id : null,
         renglones: renglones.map((r) => ({
           descripcion: r.descripcion.trim(),
           cantidad: aDecimal(r.cantidad),
@@ -430,7 +528,14 @@ function Facturar({
       await cache.invalidateQueries({ queryKey: ['comprobantes', tenantId] })
       if (precarga) {
         await cache.invalidateQueries({
-          queryKey: [precarga.tipo === 'orden' ? 'ordenes' : 'pedidos-repuestos', tenantId],
+          queryKey: [
+            precarga.tipo === 'orden'
+              ? 'ordenes'
+              : precarga.tipo === 'venta'
+                ? 'ventas'
+                : 'pedidos-repuestos',
+            tenantId,
+          ],
         })
         alTerminarOrden()
       }
@@ -546,12 +651,12 @@ function Facturar({
       <header className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <h2 className="font-display text-dato font-semibold">
           {precarga
-            ? `Facturar ${precarga.tipo === 'orden' ? 'la OT' : 'el pedido'} ${String(precarga.numero).padStart(6, '0')}`
+            ? `Facturar ${ARTICULO[precarga.tipo]} ${String(precarga.numero).padStart(6, '0')}`
             : 'Facturar'}
         </h2>
         {precarga && (
           <Boton tamano="chico" variante="peligro" onClick={alTerminarOrden}>
-            Dejar {precarga.tipo === 'orden' ? 'la orden' : 'el pedido'} para después
+            Dejar {QUE_ES[precarga.tipo]} para después
           </Boton>
         )}
         {(opciones.data?.puntosVenta.length ?? 0) > 1 ? (

@@ -216,6 +216,8 @@ export const TABLAS_SIN_AUDITAR: Readonly<
   venta_concepto:
     'Se reemplazan enteros con el borrador, que sí se audita; confirmada, ya no se tocan.',
   venta_pago: 'Igual que los conceptos: van con la venta, que se audita.',
+  venta_preparacion:
+    'Se tilda tarea por tarea; lo que importa, la entrega y quién la autorizó, queda en la venta.',
   venta_plan: 'Igual que los pagos: va con la venta, que se audita; confirmada, ya no cambia.',
   venta_cuota: 'Se generan una vez, al confirmar la venta, que se audita, y no se tocan.',
   cobro_secuencia: 'Es un contador: lo numerado se audita en el recibo.',

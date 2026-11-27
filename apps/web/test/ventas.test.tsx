@@ -14,6 +14,10 @@ const ventas = {
   guardar: vi.fn(),
   confirmar: vi.fn(),
   anular: vi.fn(),
+  paraFacturar: vi.fn(),
+  programarEntrega: vi.fn(),
+  marcarTarea: vi.fn(),
+  entregar: vi.fn(),
   configFinanciacion: vi.fn(),
   guardarConfigFinanciacion: vi.fn(),
 }
@@ -70,6 +74,8 @@ const RESUMEN = {
   moneda: 'ARS' as const,
   total: '1030000.00',
   saldo: '330000.00',
+  etapa: null,
+  entregaProgramada: null,
 }
 const FICHA = {
   ...RESUMEN,
@@ -123,6 +129,21 @@ const FICHA = {
   requiereAutorizacion: true,
   autorizacionMotivo: null,
   anulacionMotivo: null,
+  factura: null,
+  entrega: {
+    programada: null,
+    entregadaEn: null,
+    recibio: null,
+    observaciones: null,
+    autorizacion: null,
+    preparacion: [] as Array<{
+      orden: number
+      tarea: string
+      hechaEn: string | null
+      hechaPor: string | null
+    }>,
+    faltan: [] as string[],
+  },
 }
 
 beforeEach(() => {
@@ -277,6 +298,19 @@ describe('el comprador que no es cliente', () => {
   })
 })
 
+const CONFIG_VENTAS = {
+  descuentoMaximo: null,
+  exigeSaldoCero: false,
+  gastosEnFactura: true,
+  alicuota0km: 5,
+  alicuotaUsado: 5,
+  alicuotaGastos: 5,
+  entregaExigeFactura: true,
+  entregaExigeSaldo: true,
+  entregaExigePreparacion: true,
+  tareasPreparacion: ['Lavado', 'Papeles'],
+}
+
 const CONFIG_FIN = {
   sistema: 'frances',
   tasaAnual: 60,
@@ -397,7 +431,7 @@ describe('la financiación propia', () => {
   })
 
   it('la configuración guarda cómo financia junto con lo demás', async () => {
-    ventas.config.mockResolvedValue({ descuentoMaximo: null, exigeSaldoCero: false })
+    ventas.config.mockResolvedValue(CONFIG_VENTAS)
     ventas.configFinanciacion.mockResolvedValue(CONFIG_FIN)
     ventas.guardarConfig.mockResolvedValue({})
     ventas.guardarConfigFinanciacion.mockResolvedValue({})
@@ -415,5 +449,107 @@ describe('la financiación propia', () => {
       ),
     )
     expect(ventas.guardarConfig).toHaveBeenCalled()
+  })
+})
+
+describe('la entrega', () => {
+  const CONFIRMADA = {
+    ...FICHA,
+    estado: 'confirmada' as const,
+    etapa: 'por_entregar' as const,
+    requiereAutorizacion: false,
+    factura: {
+      id: 'f1',
+      nombre: 'Factura B',
+      numero: '00005-00000012',
+      fecha: '2026-11-27',
+    },
+    entrega: {
+      ...FICHA.entrega,
+      preparacion: [
+        { orden: 1, tarea: 'Lavado', hechaEn: '2026-11-27T12:00:00.000Z', hechaPor: 'Ana Paz' },
+        { orden: 2, tarea: 'Control de pre-entrega', hechaEn: null, hechaPor: null },
+      ],
+      faltan: ['Terminar la preparación'],
+    },
+  }
+
+  it('muestra la factura y la preparación, y tilda una tarea', async () => {
+    ventas.ficha.mockResolvedValue(CONFIRMADA)
+    ventas.marcarTarea.mockResolvedValue(CONFIRMADA)
+    await montarApp(`/ventas/${ID}`)
+
+    const entrega = await screen.findByRole('region', { name: 'La entrega' })
+    expect(within(entrega).getByText('00005-00000012')).toBeDefined()
+    expect(
+      within(entrega).getByText('Para entregarla falta: terminar la preparación.'),
+    ).toBeDefined()
+    await userEvent.click(within(entrega).getByLabelText('Control de pre-entrega'))
+    await waitFor(() =>
+      expect(ventas.marcarTarea).toHaveBeenCalledWith({ id: ID, orden: 2, hecha: true }),
+    )
+  })
+
+  it('entregar pregunta quién la retira, y si falta algo pide el motivo', async () => {
+    ventas.ficha.mockResolvedValue(CONFIRMADA)
+    ventas.entregar
+      .mockRejectedValueOnce(
+        new ORPCError('FALTAN_REQUISITOS', {
+          status: 409,
+          data: { faltan: ['Terminar la preparación'] },
+        }),
+      )
+      .mockResolvedValueOnce({
+        ...CONFIRMADA,
+        etapa: 'entregada',
+        entrega: { ...CONFIRMADA.entrega, entregadaEn: '2026-11-28T15:00:00.000Z', recibio: 'Ana' },
+      })
+    await montarApp(`/ventas/${ID}`)
+
+    const entrega = await screen.findByRole('region', { name: 'La entrega' })
+    await userEvent.click(within(entrega).getByRole('button', { name: 'Entregar la unidad' }))
+    const quien = await screen.findByRole('alertdialog')
+    const campo = within(quien).getByLabelText('Nombre y documento')
+    await userEvent.clear(campo)
+    await userEvent.type(campo, 'Ana Gómez, DNI 30111222')
+    await userEvent.click(within(quien).getByRole('button', { name: 'Entregar' }))
+
+    const motivo = await screen.findByRole('alertdialog')
+    expect(within(motivo).getByText('Falta: terminar la preparación')).toBeDefined()
+    await userEvent.type(within(motivo).getByLabelText('Por qué'), 'El lavado se hizo afuera')
+    await userEvent.click(within(motivo).getByRole('button', { name: 'Autorizar y entregar' }))
+    await waitFor(() =>
+      expect(ventas.entregar).toHaveBeenLastCalledWith({
+        id: ID,
+        recibio: 'Ana Gómez, DNI 30111222',
+        observaciones: null,
+        autorizacion: 'El lavado se hizo afuera',
+      }),
+    )
+  })
+})
+
+describe('la configuración de la factura y la entrega', () => {
+  it('guarda las tareas de preparación, una por renglón', async () => {
+    ventas.config.mockResolvedValue(CONFIG_VENTAS)
+    ventas.configFinanciacion.mockResolvedValue(CONFIG_FIN)
+    ventas.guardarConfig.mockResolvedValue({})
+    ventas.guardarConfigFinanciacion.mockResolvedValue({})
+    await montarApp('/ventas/configuracion')
+
+    const tareas = await screen.findByLabelText('Tareas de preparación')
+    expect((tareas as HTMLTextAreaElement).value).toBe('Lavado\nPapeles')
+    await userEvent.type(tareas, '{Enter}Patente colocada')
+    await userEvent.click(screen.getByLabelText(/Los gastos que paga el cliente van en la factura/))
+    await userEvent.click(screen.getByRole('button', { name: /^Guardar/ }))
+
+    await waitFor(() =>
+      expect(ventas.guardarConfig).toHaveBeenCalledWith(
+        expect.objectContaining({
+          gastosEnFactura: false,
+          tareasPreparacion: ['Lavado', 'Papeles', 'Patente colocada'],
+        }),
+      ),
+    )
   })
 })

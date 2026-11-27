@@ -2,7 +2,7 @@ import { accesoDeRuta, contrato } from '@gpb/contracts'
 import type { ConfigFinanciacion, ConfigVentas } from '@gpb/core'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { Boton, clasesBoton } from '../../componentes/Boton.tsx'
 import { Campo } from '../../componentes/Campo.tsx'
 import { IconoVolver } from '../../componentes/iconos.tsx'
@@ -13,6 +13,7 @@ import { api } from '../../sesion/cliente.ts'
 import { mensajeGeneral } from '../../sesion/consultas.ts'
 import { usePuedeUsar } from '../../sesion/permisos.ts'
 import { useAtajo, useCambiosSinGuardar, useVolver } from '../../teclado/index.ts'
+import { ALICUOTAS } from '../caja/comprobantes.ts'
 import { DOCUMENTO_CREDITO, FRECUENCIA_CUOTAS, SISTEMA_CUOTAS } from './BloquePlan.tsx'
 import { opcionesDe } from './ventas.ts'
 
@@ -75,6 +76,30 @@ function Formulario({
   useVolver(() => void navegar({ to: '/ventas' }))
   const [descuento, setDescuento] = useState(inicial.descuentoMaximo?.toString() ?? '')
   const [exigeSaldoCero, setExige] = useState(inicial.exigeSaldoCero)
+  const [o, setO] = useState({
+    gastosEnFactura: inicial.gastosEnFactura,
+    alicuota0km: inicial.alicuota0km,
+    alicuotaUsado: inicial.alicuotaUsado,
+    alicuotaGastos: inicial.alicuotaGastos,
+    entregaExigeFactura: inicial.entregaExigeFactura,
+    entregaExigeSaldo: inicial.entregaExigeSaldo,
+    entregaExigePreparacion: inicial.entregaExigePreparacion,
+    tareas: inicial.tareasPreparacion.join('\n'),
+  })
+  const opcion = (parcial: Partial<typeof o>) => {
+    setCambios(true)
+    setO((x) => ({ ...x, ...parcial }))
+  }
+  const tareas = o.tareas
+    .split('\n')
+    .map((t) => t.trim())
+    .filter(Boolean)
+  const tareasMal =
+    tareas.length > 20
+      ? 'Hasta 20 tareas.'
+      : tareas.some((t) => t.length > 80)
+        ? 'Cada tarea, hasta 80 letras.'
+        : null
   const [cambios, setCambios] = useState(false)
   useCambiosSinGuardar(cambios)
   const [f, setF] = useState(() =>
@@ -117,6 +142,14 @@ function Formulario({
       await api.ventas.guardarConfig({
         descuentoMaximo: descuento.trim() ? valor : null,
         exigeSaldoCero,
+        gastosEnFactura: o.gastosEnFactura,
+        alicuota0km: o.alicuota0km,
+        alicuotaUsado: o.alicuotaUsado,
+        alicuotaGastos: o.alicuotaGastos,
+        entregaExigeFactura: o.entregaExigeFactura,
+        entregaExigeSaldo: o.entregaExigeSaldo,
+        entregaExigePreparacion: o.entregaExigePreparacion,
+        tareasPreparacion: tareas,
       })
       if (f) {
         await api.ventas.guardarConfigFinanciacion({
@@ -137,7 +170,7 @@ function Formulario({
     },
     meta: { exito: 'Configuración guardada', error: mensajeGeneral },
   })
-  const guardable = cambios && !descuentoMalo && !errorFin && !guardar.isPending
+  const guardable = cambios && !descuentoMalo && !errorFin && !tareasMal && !guardar.isPending
   useAtajo('global.guardar', () => guardable && guardar.mutate(), cambios)
 
   return (
@@ -167,6 +200,65 @@ function Formulario({
         />
         Confirmar una venta sólo con todo pagado
       </label>
+      <fieldset className="grid gap-3 border-t border-borde pt-3 md:grid-cols-3">
+        <legend className="font-display text-dato font-semibold">La factura</legend>
+        <Selector
+          etiqueta="IVA de un 0km"
+          valor={o.alicuota0km}
+          opciones={[...ALICUOTAS]}
+          onChange={(v) => v && opcion({ alicuota0km: v })}
+        />
+        <Selector
+          etiqueta="IVA de un usado"
+          valor={o.alicuotaUsado}
+          opciones={[...ALICUOTAS]}
+          onChange={(v) => v && opcion({ alicuotaUsado: v })}
+        />
+        <Selector
+          etiqueta="IVA de los gastos"
+          valor={o.alicuotaGastos}
+          opciones={[...ALICUOTAS]}
+          onChange={(v) => v && opcion({ alicuotaGastos: v })}
+        />
+        <label className="inline-flex items-center gap-2 text-dato md:col-span-3">
+          <input
+            type="checkbox"
+            checked={o.gastosEnFactura}
+            onChange={(e) => opcion({ gastosEnFactura: e.target.checked })}
+          />
+          Los gastos que paga el cliente van en la factura (sin tildar: se cobran por cuenta y
+          orden)
+        </label>
+      </fieldset>
+      <fieldset className="grid gap-3 border-t border-borde pt-3">
+        <legend className="font-display text-dato font-semibold">La entrega</legend>
+        <p className="text-etiqueta text-texto-suave">
+          Lo que falte de lo tildado pide autorización para entregar, con el motivo.
+        </p>
+        {(
+          [
+            ['entregaExigeFactura', 'Exigir la factura'],
+            ['entregaExigeSaldo', 'Exigir todo cobrado (lo que va en cuotas propias no cuenta)'],
+            ['entregaExigePreparacion', 'Exigir la preparación terminada'],
+          ] as const
+        ).map(([clave, texto]) => (
+          <label key={clave} className="inline-flex items-center gap-2 text-dato">
+            <input
+              type="checkbox"
+              checked={o[clave]}
+              onChange={(e) => opcion({ [clave]: e.target.checked })}
+            />
+            {texto}
+          </label>
+        ))}
+        <AreaTexto
+          etiqueta="Tareas de preparación"
+          ayuda={tareasMal ?? 'Una por renglón, en el orden en que se hacen'}
+          invalido={Boolean(tareasMal)}
+          valor={o.tareas}
+          onChange={(t) => opcion({ tareas: t })}
+        />
+      </fieldset>
       {f && (
         <fieldset className="grid gap-3 border-t border-borde pt-3 md:grid-cols-2">
           <legend className="font-display text-dato font-semibold">Financiación propia</legend>
@@ -240,5 +332,43 @@ function Formulario({
         </Boton>
       </div>
     </section>
+  )
+}
+
+function AreaTexto({
+  etiqueta,
+  ayuda,
+  invalido,
+  valor,
+  onChange,
+}: {
+  etiqueta: string
+  ayuda: string
+  invalido: boolean
+  valor: string
+  onChange: (t: string) => void
+}) {
+  const id = useId()
+  return (
+    <div className="grid content-start gap-1">
+      <label htmlFor={id} className="text-etiqueta font-medium text-texto-suave">
+        {etiqueta}
+      </label>
+      <textarea
+        id={id}
+        value={valor}
+        onChange={(e) => onChange(e.target.value)}
+        rows={4}
+        aria-invalid={invalido}
+        aria-describedby={`${id}-ayuda`}
+        className="rounded-base border border-borde bg-superficie-2 px-2.5 py-1.5 text-dato text-texto outline-none focus-visible:border-marca aria-invalid:border-critico"
+      />
+      <span
+        id={`${id}-ayuda`}
+        className={`text-etiqueta ${invalido ? 'text-critico' : 'text-texto-tenue'}`}
+      >
+        {ayuda}
+      </span>
+    </div>
   )
 }

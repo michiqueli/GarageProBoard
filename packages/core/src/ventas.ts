@@ -34,11 +34,31 @@ export interface ConfigVentas {
   descuentoMaximo: number | null
   /** Si una venta se confirma sólo con todo pagado, o puede quedar saldo para la entrega. */
   exigeSaldoCero: boolean
+  /** Si los gastos que paga el cliente van en la factura, o se cobran por cuenta y orden. */
+  gastosEnFactura: boolean
+  /** Código de alícuota de AFIP de la unidad 0km, de la usada y de los gastos: 5 es 21 %. */
+  alicuota0km: number
+  alicuotaUsado: number
+  alicuotaGastos: number
+  /** Qué hace falta para entregar la unidad. Lo que falte, pide autorización. */
+  entregaExigeFactura: boolean
+  entregaExigeSaldo: boolean
+  entregaExigePreparacion: boolean
+  /** Lo que se hace antes de entregar, en orden. */
+  tareasPreparacion: string[]
 }
 
 export const CONFIG_VENTAS_POR_OMISION: Readonly<ConfigVentas> = {
   descuentoMaximo: null,
   exigeSaldoCero: false,
+  gastosEnFactura: true,
+  alicuota0km: 5,
+  alicuotaUsado: 5,
+  alicuotaGastos: 5,
+  entregaExigeFactura: true,
+  entregaExigeSaldo: true,
+  entregaExigePreparacion: true,
+  tareasPreparacion: ['Lavado y preparación', 'Control de pre-entrega', 'Papeles listos'],
 }
 
 export interface ImporteEnMoneda {

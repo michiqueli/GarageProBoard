@@ -22,7 +22,7 @@ Son dos módulos, ya separados en [el mapa](modulos-del-sistema.md): **cartera**
 | ✅ 2 | Compra de la unidad, y gastos y bonificaciones pegados a ella | cartera |
 | ✅ 3 | La operación de venta, con financiación de terceros, y su rentabilidad | ventas |
 | ✅ 3 b | Financiación propia: anticipo, plan de cuotas, cobranza y mora | financiacion |
-| 4 | Preparación y entrega, con autorización | ventas |
+| ✅ 4 | Factura, preparación y entrega, con autorización | ventas |
 | 5 | Gestoría, patentamiento y prenda | ventas |
 | 6 | Comisiones de los vendedores | ventas |
 | 7 | Plan de ahorro | ventas |
@@ -205,8 +205,46 @@ En Ventas → Configuración, con el módulo prendido.
 Permiso aparte para cobrar, `Cobro`: ver, crear y anular. El cajero cobra; anular un recibo
 queda para el administrativo y el gerente.
 
+## Paso 4: facturar y entregar
+
+### La factura
+
+La venta confirmada aparece en **Caja**, junto a las órdenes y los pedidos de mostrador. Elegirla
+carga la factura con lo que dice la venta, y se emite como cualquier otra:
+
+- **La unidad**, con marca, modelo, color, chasis, motor y dominio, al precio **con el descuento
+  ya aplicado**: un renglón con bonificación en porcentaje no da el centavo.
+- **Los gastos del cliente**, cada uno en su renglón, o ninguno si la concesionaria los cobra por
+  cuenta y orden.
+- **Una venta en dólares se factura en pesos**: la caja escribe la cotización del día.
+- Con plan de cuotas propio, la condición de venta es cuenta corriente.
+- **La factura queda atada a la venta.** Si se anula con una nota de crédito, la venta vuelve a
+  caja sola: no se marca, se calcula. Facturada, la venta no se anula: primero la nota de crédito.
+
+### La entrega
+
+- **La preparación**: las tareas de la concesionaria se copian a la venta al confirmarla, y se
+  tildan una por una, con quién y cuándo.
+- **El día de la entrega** se agenda; *Ventas → Para entregar* es la agenda, por fecha.
+- **Entregar** pide quién la retira. Lo que la concesionaria exige y falte —factura, saldo,
+  preparación— pide el permiso `autorizar Venta` y un motivo, que queda en la venta.
+- **Una entrega no se deshace**, y la venta entregada no se anula.
+
+### Las opciones
+
+En Ventas → Configuración.
+
+| Opción | Por omisión |
+| --- | --- |
+| IVA de un 0km, de un usado y de los gastos | 21 % |
+| Los gastos del cliente van en la factura | Sí |
+| Para entregar: factura, saldo cobrado, preparación terminada | Las tres |
+| Tareas de preparación | Lavado y preparación, control de pre-entrega, papeles listos |
+
 ## Lo que todavía no está
 
 - Generar el comprobante del traslado: por ahora se anota su número.
-- La factura de la venta y la entrega: paso 4.
+- El régimen de IVA de bienes usados (IVA sobre la diferencia): hoy el usado lleva la alícuota
+  que se elija, sobre el precio entero.
+- El interés de las cuotas propias, que se factura con cada cuota.
 - El boleto de compraventa impreso.

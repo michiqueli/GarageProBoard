@@ -94,6 +94,8 @@ const AUDITAN: readonly string[] = [
   'ventas.guardar',
   'ventas.confirmar',
   'ventas.anular',
+  'ventas.programarEntrega',
+  'ventas.entregar',
   'cobranza.cobrar',
   'cobranza.avisar',
   'cobranza.anularCobro',
@@ -150,6 +152,8 @@ const AUDITAN: readonly string[] = [
  * auditoría de cambios?» se contesta acá y no releyendo código.
  */
 const NO_AUDITAN: Readonly<Record<string, string>> = {
+  'ventas.marcarTarea':
+    'Tildar una tarea de la preparación: queda quién y cuándo en la tarea, y la entrega se audita.',
   'pedidosRepuestos.escanear':
     'Suma el código al renglón del pedido, que no se audita: se audita al entregarlo, y la pieza nueva que agrega se ve en el pedido.',
   'pedidosRepuestos.asociarCodigo':
