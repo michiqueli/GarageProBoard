@@ -12,6 +12,7 @@ import { contratoConfiguracion } from './configuracion.ts'
 import { contratoContacto } from './contacto.ts'
 import { contratoCostosUnidad } from './costos-unidad.ts'
 import { contratoFichaje } from './fichaje.ts'
+import { contratoGestoria } from './gestoria.ts'
 import { contratoHojas } from './hojas.ts'
 import { contratoMotivosEspera } from './motivos-espera.ts'
 import { contratoOrdenes } from './ordenes.ts'
@@ -47,6 +48,7 @@ export * from './configuracion.ts'
 export * from './contacto.ts'
 export * from './costos-unidad.ts'
 export * from './fichaje.ts'
+export * from './gestoria.ts'
 export * from './hojas.ts'
 export * from './motivos-espera.ts'
 export * from './ordenes.ts'
@@ -95,6 +97,7 @@ export const contrato = {
   contacto: contratoContacto,
   ventas: contratoVentas,
   cobranza: contratoCobranza,
+  gestoria: contratoGestoria,
   recepcion: contratoRecepcion,
   turnos: contratoTurnos,
   totem: contratoTotem,

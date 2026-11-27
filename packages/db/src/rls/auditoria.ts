@@ -86,6 +86,13 @@ export const TABLAS_AUDITADAS: readonly TablaAuditada[] = [
     nota: 'Cómo financia: la tasa y los punitorios con los que arranca cada plan.',
   },
   { tabla: 'cobro' },
+  { tabla: 'gestor' },
+  { tabla: 'tramite' },
+  {
+    tabla: 'formulario',
+    nota: 'Los formularios del Registro son numerados y se pagan: se mira quién usó o anuló cada uno.',
+  },
+  { tabla: 'gestor_movimiento' },
   {
     tabla: 'unidad_concepto',
     nota: 'Lo que costó cada unidad: es de donde sale el margen, y lo que se mira si no cierra.',
@@ -221,6 +228,8 @@ export const TABLAS_SIN_AUDITAR: Readonly<
   venta_plan: 'Igual que los pagos: va con la venta, que se audita; confirmada, ya no cambia.',
   venta_cuota: 'Se generan una vez, al confirmar la venta, que se audita, y no se tocan.',
   cobro_secuencia: 'Es un contador: lo numerado se audita en el recibo.',
+  tramite_secuencia: 'Es un contador: lo numerado se audita en el trámite.',
+  tramite_gasto: 'Se reemplazan enteros con el trámite, que sí se audita.',
   cobro_imputacion: 'Se escribe una vez con su recibo, que se audita, y no se toca.',
   service_catalogo_item:
     'Se reemplazan enteros con su service, que sí se audita: importar un catálogo serían miles de filas de ruido.',

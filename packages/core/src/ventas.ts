@@ -44,6 +44,8 @@ export interface ConfigVentas {
   entregaExigeFactura: boolean
   entregaExigeSaldo: boolean
   entregaExigePreparacion: boolean
+  /** Con el módulo de gestoría: la patente del 0km, o la transferencia del usado, inscripta. */
+  entregaExigePatente: boolean
   /** Lo que se hace antes de entregar, en orden. */
   tareasPreparacion: string[]
 }
@@ -58,6 +60,7 @@ export const CONFIG_VENTAS_POR_OMISION: Readonly<ConfigVentas> = {
   entregaExigeFactura: true,
   entregaExigeSaldo: true,
   entregaExigePreparacion: true,
+  entregaExigePatente: false,
   tareasPreparacion: ['Lavado y preparación', 'Control de pre-entrega', 'Papeles listos'],
 }
 

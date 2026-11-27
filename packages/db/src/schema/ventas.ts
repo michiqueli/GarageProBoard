@@ -40,6 +40,8 @@ export const ventasConfig = pgTable(
     entregaExigeFactura: boolean().notNull().default(true),
     entregaExigeSaldo: boolean().notNull().default(true),
     entregaExigePreparacion: boolean().notNull().default(true),
+    /** Con el módulo de gestoría: la patente (o la transferencia del usado) inscripta. */
+    entregaExigePatente: boolean().notNull().default(false),
     /** Lo que se hace antes de entregar, en orden. Se copia a cada venta al confirmarla. */
     tareasPreparacion: jsonb()
       .$type<string[]>()

@@ -65,6 +65,7 @@ export const SUJETOS = [
   'CostoUnidad',
   'Venta',
   'Cobro',
+  'Tramite',
   'all',
 ] as const
 
@@ -109,6 +110,7 @@ const SUSTANTIVOS: Record<Sujeto, string> = {
   CostoUnidad: 'lo que costó cada unidad',
   Venta: 'las ventas de unidades',
   Cobro: 'la cobranza de las cuotas',
+  Tramite: 'los trámites de gestoría',
   all: 'todo el sistema',
 }
 
@@ -331,6 +333,7 @@ export const ROLES_PREDEFINIDOS: RolPredefinido[] = [
       { action: ['ver', 'crear', 'editar'], subject: ['Comprobante', 'Cliente', 'Proveedor'] },
       { action: 'anular', subject: 'Comprobante' },
       { action: ['ver', 'crear', 'anular'], subject: 'Cobro' },
+      { action: ['ver', 'crear', 'editar'], subject: 'Tramite' },
       { action: 'ver', subject: ['Orden', 'Vehiculo', 'Empresa'] },
       { action: ['ver', 'editar'], subject: 'Visita' },
     ],
@@ -357,6 +360,8 @@ export const ROLES_PREDEFINIDOS: RolPredefinido[] = [
       { action: 'ver', subject: 'Vehiculo' },
       { action: ['ver', 'editar'], subject: 'Unidad' },
       { action: ['ver', 'crear', 'editar'], subject: 'Venta' },
+      // Inicia el patentamiento de lo que vende; seguirlo es de la gestoría.
+      { action: ['ver', 'crear'], subject: 'Tramite' },
     ],
   },
   {

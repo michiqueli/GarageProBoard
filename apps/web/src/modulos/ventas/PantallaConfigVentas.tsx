@@ -72,6 +72,7 @@ function Formulario({
 }) {
   const navegar = useNavigate()
   const cache = useQueryClient()
+  const conGestoria = usePuedeUsar(contrato.gestoria.listar)
   const tenantId = usarSesion((e) => e.datos?.tenant.id)
   useVolver(() => void navegar({ to: '/ventas' }))
   const [descuento, setDescuento] = useState(inicial.descuentoMaximo?.toString() ?? '')
@@ -84,6 +85,7 @@ function Formulario({
     entregaExigeFactura: inicial.entregaExigeFactura,
     entregaExigeSaldo: inicial.entregaExigeSaldo,
     entregaExigePreparacion: inicial.entregaExigePreparacion,
+    entregaExigePatente: inicial.entregaExigePatente,
     tareas: inicial.tareasPreparacion.join('\n'),
   })
   const opcion = (parcial: Partial<typeof o>) => {
@@ -149,6 +151,7 @@ function Formulario({
         entregaExigeFactura: o.entregaExigeFactura,
         entregaExigeSaldo: o.entregaExigeSaldo,
         entregaExigePreparacion: o.entregaExigePreparacion,
+        entregaExigePatente: o.entregaExigePatente,
         tareasPreparacion: tareas,
       })
       if (f) {
@@ -240,6 +243,14 @@ function Formulario({
             ['entregaExigeFactura', 'Exigir la factura'],
             ['entregaExigeSaldo', 'Exigir todo cobrado (lo que va en cuotas propias no cuenta)'],
             ['entregaExigePreparacion', 'Exigir la preparación terminada'],
+            ...(conGestoria
+              ? ([
+                  [
+                    'entregaExigePatente',
+                    'Exigir la patente inscripta (o la transferencia del usado)',
+                  ],
+                ] as const)
+              : []),
           ] as const
         ).map(([clave, texto]) => (
           <label key={clave} className="inline-flex items-center gap-2 text-dato">

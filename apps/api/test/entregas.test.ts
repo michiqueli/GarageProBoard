@@ -97,6 +97,7 @@ const CONFIG = {
   entregaExigeFactura: true,
   entregaExigeSaldo: true,
   entregaExigePreparacion: true,
+  entregaExigePatente: false,
   tareasPreparacion: ['Lavado', 'Control de pre-entrega'],
 }
 const configurar = (parcial: object = {}) =>

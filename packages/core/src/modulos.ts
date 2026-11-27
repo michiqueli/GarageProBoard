@@ -20,6 +20,7 @@ export const MODULOS = [
   'cartera',
   'ventas',
   'financiacion',
+  'gestoria',
   'rrhh',
 ] as const
 
@@ -33,6 +34,7 @@ export const ETIQUETA_MODULO: Readonly<Record<Modulo, string>> = {
   cartera: 'Cartera de vehículos',
   ventas: 'Ventas',
   financiacion: 'Financiación propia',
+  gestoria: 'Gestoría',
   rrhh: 'Recursos humanos',
 }
 
@@ -56,6 +58,8 @@ export const DEPENDENCIAS: Readonly<Record<Modulo, readonly Modulo[]>> = {
   ventas: ['nucleo', 'cartera'],
   // Se financia lo que se vende: el plan de cuotas es parte de la venta.
   financiacion: ['nucleo', 'ventas'],
+  // Los trámites son de vehículos y de sus titulares: no hace falta vender con el sistema.
+  gestoria: ['nucleo'],
   rrhh: ['nucleo'],
 }
 

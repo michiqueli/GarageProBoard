@@ -48,6 +48,7 @@ export const configVentas = z.object({
   entregaExigeFactura: z.boolean(),
   entregaExigeSaldo: z.boolean(),
   entregaExigePreparacion: z.boolean(),
+  entregaExigePatente: z.boolean(),
   tareasPreparacion: z
     .array(z.string().trim().min(1, 'Una tarea sin nombre no sirve').max(80))
     .max(20),

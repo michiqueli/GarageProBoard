@@ -308,6 +308,7 @@ const CONFIG_VENTAS = {
   entregaExigeFactura: true,
   entregaExigeSaldo: true,
   entregaExigePreparacion: true,
+  entregaExigePatente: false,
   tareasPreparacion: ['Lavado', 'Papeles'],
 }
 

@@ -98,6 +98,7 @@ const configurar = (parcial: object) =>
     entregaExigeFactura: true,
     entregaExigeSaldo: true,
     entregaExigePreparacion: true,
+    entregaExigePatente: false,
     tareasPreparacion: [],
     ...parcial,
   })

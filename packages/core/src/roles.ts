@@ -32,6 +32,7 @@ export const ACCIONES_POR_SUJETO: Readonly<
   CostoUnidad: ['ver', 'crear', 'anular'],
   Venta: ['ver', 'crear', 'editar', 'anular', 'autorizar', 'configurar'],
   Cobro: ['ver', 'crear', 'anular'],
+  Tramite: ['ver', 'crear', 'editar', 'anular', 'configurar'],
 }
 
 export const SUJETOS_DE_ROL = SUJETOS.filter((s): s is Exclude<Sujeto, 'all'> => s !== 'all')

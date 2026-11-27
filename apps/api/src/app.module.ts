@@ -22,6 +22,7 @@ import { DatosDeLaEstacion } from './fichaje/estacion.ts'
 import { ServicioEstaciones } from './fichaje/estaciones.service.ts'
 import { ControladorFichaje } from './fichaje/fichaje.controller.ts'
 import { ServicioFichaje } from './fichaje/fichaje.service.ts'
+import { ControladorGestoria, ServicioGestoria } from './gestoria/gestoria.ts'
 import { ControladorHojas } from './hojas/hojas.controller.ts'
 import { ServicioHojas } from './hojas/hojas.service.ts'
 import { ControladorFirmas } from './ordenes/firmas.controller.ts'
@@ -113,6 +114,7 @@ import { ControladorVentas, ServicioVentas } from './ventas/ventas.ts'
     ControladorCartera,
     ControladorVentas,
     ControladorCobranza,
+    ControladorGestoria,
     ControladorContacto,
     ControladorCostosUnidad,
     ControladorCatalogoServices,
@@ -148,6 +150,7 @@ import { ControladorVentas, ServicioVentas } from './ventas/ventas.ts'
     ServicioCartera,
     ServicioVentas,
     ServicioCobranza,
+    ServicioGestoria,
     ServicioContacto,
     ServicioCostosUnidad,
     ServicioCatalogoServices,

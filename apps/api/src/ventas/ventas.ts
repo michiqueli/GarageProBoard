@@ -45,6 +45,7 @@ import {
   modelo,
   sucursal,
   tipoComprobante,
+  tramite,
   unidad,
   unidadConcepto,
   unidadMovimiento,
@@ -183,6 +184,7 @@ export class ServicioVentas {
         entregaExigeFactura: c.entregaExigeFactura,
         entregaExigeSaldo: c.entregaExigeSaldo,
         entregaExigePreparacion: c.entregaExigePreparacion,
+        entregaExigePatente: c.entregaExigePatente,
         tareasPreparacion: c.tareasPreparacion,
         actualizadoEn: new Date(),
         actualizadoPor: sesion.usuarioId,
@@ -839,6 +841,25 @@ export class ServicioVentas {
         .where(and(eq(ventaPreparacion.ventaId, v.id), isNull(ventaPreparacion.hechaEn)))
       if (pendientes.length) faltan.push('Terminar la preparación')
     }
+    // La patente se mira sólo si la concesionaria tiene la gestoría: sin ella, no hay dónde.
+    if (config.entregaExigePatente && (await modulosVigentes(tx)).includes('gestoria')) {
+      const [u] = await tx
+        .select({ condicion: unidad.condicion })
+        .from(unidad)
+        .where(eq(unidad.id, v.unidadId))
+      const tipo = u?.condicion === 'usado' ? 'transferencia' : 'inscripcion_inicial'
+      const [hecho] = await tx
+        .select({ id: tramite.id })
+        .from(tramite)
+        .where(
+          and(
+            eq(tramite.ventaId, v.id),
+            eq(tramite.tipo, tipo),
+            inArray(tramite.estado, ['inscripto', 'entregado']),
+          ),
+        )
+      if (!hecho) faltan.push(tipo === 'transferencia' ? 'La transferencia' : 'La patente')
+    }
     return faltan
   }
 
@@ -932,6 +953,7 @@ export class ServicioVentas {
           entregaExigeFactura: c.entregaExigeFactura,
           entregaExigeSaldo: c.entregaExigeSaldo,
           entregaExigePreparacion: c.entregaExigePreparacion,
+          entregaExigePatente: c.entregaExigePatente,
           tareasPreparacion: c.tareasPreparacion,
         }
       : {

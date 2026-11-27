@@ -46,6 +46,10 @@ export type TablaAuditada =
   | 'ventas_config'
   | 'financiacion_config'
   | 'cobro'
+  | 'tramite'
+  | 'gestor'
+  | 'formulario'
+  | 'gestor_movimiento'
   | 'titularidad'
   | 'dispositivo'
 
