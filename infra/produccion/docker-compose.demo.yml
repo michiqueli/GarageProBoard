@@ -69,6 +69,21 @@ services:
       - ../../../secretos:/secretos:ro
       - afiptickets:/var/afip-tickets
 
+  # El back-office de demo: maneja las concesionarias de esta copia. Sólo el nginx del VPS le habla.
+  backoffice:
+    build:
+      context: ../..
+      dockerfile: infra/produccion/backoffice/Dockerfile
+    image: gpb-demo-backoffice
+    container_name: gpb-demo-backoffice
+    restart: unless-stopped
+    env_file: ../../../.env.demo
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:3082:3090"
+
 volumes:
   pgdata:
   redisdata:

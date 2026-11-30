@@ -23,6 +23,25 @@ Demo se publica desde la PC con `infra/produccion/publicar-demo.sh`: copia lo ve
 `developer` a `/var/www/garageproboard-demo/repo`, compila, migra y reemplaza la web. Los secretos
 están en `/var/www/garageproboard-demo/.env.demo` y se generan una sola vez.
 
+## El back-office
+
+Uno por copia, cada uno contra su base: **`panel.garageproboard.com`** maneja las concesionarias de
+producción y **`panel-demo.garageproboard.com`** las de demo. Desde el 30/11/2026.
+
+- **Demo** se publica con la demo misma: `publicar-demo.sh` también lo compila y lo levanta.
+- **Producción** se publica desde la PC con `infra/produccion/publicar-panel.sh`, desde `main`:
+  migra la base, habilita los roles, carga los catálogos y levanta el back-office. No toca Postgres
+  ni Redis. Las contraseñas de los roles se agregan al `.env` la primera vez, en el VPS.
+- La API del back-office escucha sólo en `127.0.0.1` (3082 demo, 3092 producción) y la web son
+  archivos que sirve el nginx del VPS (`infra/produccion/nginx/panel*.conf`).
+- **Los operadores se crean desde la PC de quien va a ser operador**, nunca desde el panel: la
+  contraseña se genera en el VPS y aparece una sola vez, en su terminal.
+
+      bash infra/produccion/crear-operador.sh demo correo@ejemplo.com "Nombre Apellido"
+      bash infra/produccion/crear-operador.sh produccion correo@ejemplo.com "Nombre Apellido"
+
+- Se entra con correo y contraseña, sin segundo factor todavía: está en el roadmap.
+
 ## Qué se respalda y a dónde
 
 Todo va a **Cloudflare R2**, en otro proveedor: una copia dentro del VPS se pierde con el VPS.

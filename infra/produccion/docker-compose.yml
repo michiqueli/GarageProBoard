@@ -72,6 +72,24 @@ services:
       timeout: 3s
       retries: 10
 
+  # El back-office de producción. Se conecta con su propio rol, que no lee los datos de las
+  # concesionarias. Sólo el nginx del VPS le habla. Lo levanta `actualizar-panel.sh`.
+  backoffice:
+    build:
+      context: ../..
+      dockerfile: infra/produccion/backoffice/Dockerfile
+    image: gpb-prod-backoffice
+    container_name: gpb-prod-backoffice
+    restart: unless-stopped
+    environment:
+      TZ: America/Argentina/Buenos_Aires
+      DATABASE_URL_BACKOFFICE: postgres://gpb_backoffice:${BACKOFFICE_DB_PASSWORD:-}@postgres:5432/gpb
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:3092:3090"
+
 volumes:
   pgdata:
   redisdata:

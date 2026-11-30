@@ -36,6 +36,16 @@ ADMIN_PASSWORD=$(g | cut -c1-20)
 FIN
 fi
 
+# El back-office: su rol de Postgres se habilita con esta contraseña (lo hace app-role.ts). Se
+# agrega una sola vez, en una demo que ya existía antes del back-office.
+if ! grep -q '^BACKOFFICE_DB_PASSWORD=' "$BASE/.env.demo"; then
+  bo="$(openssl rand -base64 48 | tr -d '\n/+=')"
+  cat >> "$BASE/.env.demo" <<FIN
+BACKOFFICE_DB_PASSWORD=$bo
+DATABASE_URL_BACKOFFICE=postgres://gpb_backoffice:$bo@postgres:5432/gpb
+FIN
+fi
+
 # El padrón de AFIP, si están los certificados. Sólo lee datos públicos. El CUIT sale del propio
 # certificado. La carpeta de tickets sobrevive a los reinicios: AFIP rechaza pedir otro mientras
 # el anterior siga vigente.
@@ -51,7 +61,7 @@ FIN
 fi
 
 compose=(docker compose -f docker-compose.demo.yml)
-"${compose[@]}" build api
+"${compose[@]}" build api backoffice
 "${compose[@]}" up -d --wait postgres redis garage
 GARAGE_CONTENEDOR=gpb-demo-garage node ../preparar-s3.mjs
 
@@ -61,7 +71,7 @@ tsx -w /app/packages/db api ./node_modules/.bin/tsx scripts/app-role.ts
 # NODE_ENV=development sólo para esto: en producción no se siembran datos de ejemplo.
 tsx -w /app/packages/db -e NODE_ENV=development api ./node_modules/.bin/tsx scripts/sembrar.ts
 
-"${compose[@]}" up -d --wait --no-build api
+"${compose[@]}" up -d --wait --no-build api backoffice
 
 # La web son archivos: los sirve el nginx del VPS.
 rm -rf "$BASE/web.nueva"
@@ -70,4 +80,12 @@ docker run --rm -v "$BASE/web.nueva:/salida" gpb-demo-api sh -c 'cp -r /app/apps
 rm -rf "$BASE/web"
 mv "$BASE/web.nueva" "$BASE/web"
 chown -R www-data:www-data "$BASE/web"
+
+# La web del back-office, igual: archivos que sirve el nginx del VPS en panel-demo.
+rm -rf "$BASE/panel.nuevo"
+mkdir -p "$BASE/panel.nuevo"
+docker run --rm -v "$BASE/panel.nuevo:/salida" gpb-demo-backoffice sh -c 'cp -r /app/apps/backoffice/web/dist/. /salida/'
+rm -rf "$BASE/panel"
+mv "$BASE/panel.nuevo" "$BASE/panel"
+chown -R www-data:www-data "$BASE/panel"
 echo "== DEMO ACTUALIZADA"
